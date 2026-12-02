@@ -497,7 +497,7 @@ const CreateUnitModal = ({ onClose, onSuccess, commesse }) => {
                 <div>
                   <Label className="text-sm font-medium">Smistamento Automatico</Label>
                   <p className="text-xs text-gray-500 mt-1">
-                    Se attivo, i lead vengono assegnati automaticamente agli agenti in base alla provincia
+                    Se attivo, i lead vengono assegnati automaticamente agli agenti in base alla provincia. Se disattivo, i lead restano NON assegnati
                   </p>
                 </div>
                 <Switch
@@ -648,7 +648,7 @@ const EditUnitModal = ({ unit, onClose, onSuccess, commesse }) => {
                 <div>
                   <Label className="text-sm font-medium">Smistamento Automatico</Label>
                   <p className="text-xs text-gray-500 mt-1">
-                    Se attivo, i lead vengono assegnati automaticamente agli agenti in base alla provincia
+                    Se attivo, i lead vengono assegnati automaticamente agli agenti in base alla provincia. Se disattivo, i lead restano NON assegnati
                   </p>
                 </div>
                 <Switch

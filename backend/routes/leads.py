@@ -317,7 +317,7 @@ async def create_lead_webhook_get(
             # Return early - skip qualification for units with auto_assign disabled
             return {
                 "success": True,
-                "message": "Lead created and assigned (auto_assign disabled)",
+                "message": "Lead created and left unassigned (auto_assign disabled)",
                 "lead_id": lead_obj.id,
                 "assigned_to": assignee_id if assignee else None,
                 "lead": lead_obj

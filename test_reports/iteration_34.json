@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the fix for Smistamento OFF (unit auto_assign_enabled=false): leads must stay unassigned. Backend: 10 of 10 pytest checks pass. Unit 'test ' (auto_assign_enabled=false) already has an active referente (test1) and an agente (smi1), so the old code would have assigned the leads; no TEST users were needed for this unit. These entry points leave assigned_agent_id null in the DB record, not only in the response: POST /api/leads, POST /api/webhook/{unit_id}, GET /api/webhook/{unit_id}, GET /api/webhook/lead?unit_id=, POST /api/webhook/lead (by unit_id and by gruppo name 'test '), and PUT /api/leads/{id} with esito='Lead Interessato'. Regression check: on a TEST unit with auto_assign on and a TEST agente covering province Milano, the lead is assigned to that agent when esito becomes 'Lead Interessato', and also on POST /webhook/{unit_id} with provincia. UI: the Leads list shows a new lead of unit 'test ' as 'Non assegnato'. The help text of the Smistamento switch was NOT updated: it does not include 'Se disattivo, i lead restano NON assegnati'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/webhook/lead (unit auto_assign off)", "issue": "The response message still says 'Lead created and assigned (auto_assign disabled)' even though the lead is now left unassigned. The message is misleading."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LeadsConfig.jsx EditUnitModal (~line 649) and CreateUnitModal (~line 498), switch 'Smistamento Automatico'", "issue": "The help text was not updated. It only says 'Se attivo, i lead vengono assegnati automaticamente agli agenti in base alla provincia'. The text 'Se disattivo, i lead restano NON assegnati' is missing from both modals (checked with grep and in the UI: Unit & Sub Agenzie > Modifica on unit 'test ').", "selector": "text=Smistamento Automatico", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Gestione Lead filters", "issues": ["The Da/A date filters use the browser's native date picker (mm/dd/yyyy) instead of the shadcn calendar, and the format is not Italian."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_lead_smistamento_disabled.py", "/app/test_reports/pytest/pytest_smistamento.xml"],
+  "action_items": [
+    "Update the help text of the Smistamento Automatico switch in LeadsConfig.jsx (both the create and edit modals) to say: 'Se disattivo, i lead restano NON assegnati'.",
+    "Fix the misleading response messages in GET /api/webhook/lead (and similar ones) that say 'assigned (auto_assign disabled)' when the lead is not assigned.",
+    "Optional cleanup: the 'if assignee:' / 'if referente:' branches in leads.py (5 places) and helpers.assign_lead_to_agent can no longer run, because the value is now always None. Remove them or replace them with a clear early return."
+  ],
+  "critical_code_review_comments": [
+    "The fix sets assignee=None everywhere but leaves the old assignment branches in place (dead code). This is fragile and easy to misread later.",
+    "Workflow Builder 'assign_to_user' action (workflow_executor.py:771) can still assign leads in an auto_assign-off unit. That is an explicit user action, so it is acceptable, but it is worth knowing. Unit 'test ' has no workflows.",
+    "routes/leads.py is 1414 lines and LeadsConfig.jsx has 1548 non-empty lines; both should be split.",
+    "UnitsManagement is lazily imported in App.js but never rendered. The unit edit modal is reached through Unit & Sub Agenzie."
+  ],
+  "updated_files": ["/app/backend/tests/test_lead_smistamento_disabled.py"],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "50% (leads list OK; switch help text not updated)"},
+  "seed_data_creation": "Temporary data only: TEST_ leads, TEST_unit_on_<suffix> unit and TEST_agent_<suffix> agente (example.com email). All were deleted by id when the run finished (leads soft-deleted, then permanently deleted). A DB check confirms nothing is left. No seed or real data was changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_lead_smistamento_disabled.py -p no:xdist -o addopts=''. Unit 'test ' = ddeec35a-489c-4004-bfa2-7e7fc61892d7 (auto_assign false, commessa 17ee548d-955e-4fb1-a1ce-aa2637c4176f). POST /api/leads needs a full province name (e.g. 'Milano'); 'MI' returns 400 Invalid province. Creating a unit requires commesse_autorizzate. The unit switch is in Unit & Sub Agenzie > Modifica."
+}
