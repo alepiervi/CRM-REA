@@ -1100,8 +1100,7 @@ class WhatsAppService:
             
             # If unit_id specified, filter by leads from that unit
             if unit_id:
-                unit_leads = await db.leads.find({"unit_id": unit_id}).to_list(length=None)
-                lead_ids = [lead["id"] for lead in unit_leads]
+                lead_ids = await db.leads.distinct("id", {"unit_id": unit_id})
                 query["lead_id"] = {"$in": lead_ids}
             
             conversations = await db.whatsapp_conversations.find(query)\

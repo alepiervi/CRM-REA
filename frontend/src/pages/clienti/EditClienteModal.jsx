@@ -156,6 +156,7 @@ import {
   Archive,
   RotateCcw
 } from "lucide-react";
+import { fetchUserDisplayName } from "../../lib/userDisplayName";
 
 // Utilities e Auth estratti in moduli dedicati (refactoring giugno 2026)
 import {
@@ -560,9 +561,7 @@ const EditClienteModal = ({ cliente, onClose, onSubmit, commesse, subAgenzie, fr
     }
     try {
       console.log("👤 Loading assigned user info for ID:", userId);
-      const response = await axios.get(`${API}/users/display-name/${userId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-      });
+      const response = { data: await fetchUserDisplayName(userId) };
       setAssignedUserInfo(response.data);
       console.log("✅ Assigned user info loaded:", response.data);
     } catch (error) {
@@ -941,9 +940,7 @@ const EditClienteModal = ({ cliente, onClose, onSubmit, commesse, subAgenzie, fr
         
         for (const userId of userIds) {
           try {
-            const response = await axios.get(`${API}/users/display-name/${userId}`, {
-              headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-            });
+            const response = { data: await fetchUserDisplayName(userId) };
             newUsersInfo[userId] = response.data.display_name;
           } catch (error) {
             console.error(`Error fetching SIM user ${userId}:`, error);

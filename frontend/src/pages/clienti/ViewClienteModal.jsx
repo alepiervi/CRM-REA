@@ -156,6 +156,7 @@ import {
   Archive,
   RotateCcw
 } from "lucide-react";
+import { fetchUserDisplayName } from "../../lib/userDisplayName";
 
 // Utilities e Auth estratti in moduli dedicati (refactoring giugno 2026)
 import {
@@ -281,9 +282,7 @@ const ViewClienteModal = ({ cliente, onClose, commesse, subAgenzie, servizi }) =
     const fetchAssignedUser = async () => {
       if (cliente.assigned_to) {
         try {
-          const response = await axios.get(`${API}/users/display-name/${cliente.assigned_to}`, {
-            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-          });
+          const response = { data: await fetchUserDisplayName(cliente.assigned_to) };
           setAssignedUserInfo(response.data);
         } catch (error) {
           console.error("Error fetching assigned user:", error);
@@ -307,9 +306,7 @@ const ViewClienteModal = ({ cliente, onClose, commesse, subAgenzie, servizi }) =
         
         for (const userId of userIds) {
           try {
-            const response = await axios.get(`${API}/users/display-name/${userId}`, {
-              headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-            });
+            const response = { data: await fetchUserDisplayName(userId) };
             newUsersInfo[userId] = response.data.display_name;
           } catch (error) {
             console.error(`Error fetching user ${userId}:`, error);

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
 from datetime import datetime, timezone, timedelta, date
 from typing import List, Optional, Dict, Any
@@ -667,21 +668,8 @@ async def get_clienti(
     
     # NEW: Search filter (name, email, phone, codice_fiscale, partita_iva)
     if search and search.strip():
-        search_term = search.strip()
-        search_fields = ["nome", "cognome", "ragione_sociale", "email", "telefono", "codice_fiscale", "partita_iva"]
-
-        def _or_for_token(tok):
-            rgx = {"$regex": re.escape(tok), "$options": "i"}
-            return {"$or": [{f: rgx} for f in search_fields]}
-
-        tokens = [t for t in search_term.split() if t]
-        if len(tokens) <= 1:
-            # Un solo termine: match su qualsiasi campo
-            search_conditions = _or_for_token(search_term)
-        else:
-            # Più termini (es. "Nome Cognome"): OGNI token deve matchare almeno un campo.
-            # Così "Alessandro Piervincenzi" trova il cliente anche se nome e cognome sono su campi diversi.
-            search_conditions = {"$and": [_or_for_token(t) for t in tokens]}
+        from cliente_search import search_condition
+        search_conditions = search_condition(search.strip())
 
         # Combine with existing query using $and
         if query:
@@ -729,24 +717,17 @@ async def get_clienti(
     clienti = await db.clienti.find(query).sort("created_at", -1).skip(skip).limit(page_size).to_list(length=page_size)
     print(f"📊 Returning page {page}/{total_pages} with {len(clienti)} clients for user {current_user.username}")
     
-    # Enrich clienti with segmento_nome for display purposes
+    # Enrich clienti with segmento_nome: una sola query batch per tutti i segmenti della pagina
+    seg_values = list({c["segmento"] for c in clienti if c.get("segmento")})
+    seg_map = {}
+    if seg_values:
+        async for s in db.segmenti.find({"$or": [{"id": {"$in": seg_values}}, {"tipo": {"$in": seg_values}}]}, {"_id": 0, "id": 1, "tipo": 1, "nome": 1}):
+            for k in (s.get("id"), s.get("tipo")):
+                if k and k not in seg_map:
+                    seg_map[k] = s.get("nome")
     for cliente in clienti:
-        if cliente.get("segmento"):
-            # Try to find segmento by ID or by tipo
-            segmento_doc = await db.segmenti.find_one({
-                "$or": [
-                    {"id": cliente["segmento"]},
-                    {"tipo": cliente["segmento"]}
-                ]
-            }, {"_id": 0})
-            
-            if segmento_doc:
-                cliente["segmento_nome"] = segmento_doc.get("nome", cliente["segmento"])
-            else:
-                # Fallback: capitalize and format the segmento value
-                cliente["segmento_nome"] = cliente["segmento"].capitalize()
-        else:
-            cliente["segmento_nome"] = "N/A"
+        seg = cliente.get("segmento")
+        cliente["segmento_nome"] = (seg_map.get(seg) or seg.capitalize()) if seg else "N/A"
     
     return ClientiPaginatedResponse(
         clienti=[Cliente(**c) for c in clienti],
@@ -1015,67 +996,14 @@ async def get_clienti_filter_options(current_user: User = Depends(get_current_us
         # Get users from accessible clients
         print(f"🔄 Loading users for filter-options")
         
-        # All roles including Responsabile Presidi: get users from visible clients only
-        if True:
-            # For other roles: get users from accessible clients
-            try:
-                print(f"  📥 Calling get_clienti for user {current_user.username} ({current_user.role})")
-                visible_clienti = await get_clienti(
-                    current_user=current_user,
-                    commessa_id=None,
-                    sub_agenzia_id=None,
-                    status=None,
-                    tipologia_contratto=None,
-                    assigned_to=None,
-                    created_by=None,
-                    servizio_id=None,
-                    segmento=None,
-                    commessa_id_filter=None
-                )
-                print(f"  📤 get_clienti returned {len(visible_clienti)} clients")
-                
-                # Extract unique user IDs from both assigned_to and created_by
-                all_user_ids = set()
-                for cliente in visible_clienti:
-                    assigned = getattr(cliente, 'assigned_to', None)
-                    created = getattr(cliente, 'created_by', None)
-                    if assigned:
-                        all_user_ids.add(assigned)
-                    if created:
-                        all_user_ids.add(created)
-                
-                user_ids_from_clients = [uid for uid in all_user_ids if uid]
-                print(f"  Users from {len(visible_clienti)} visible clients: {len(user_ids_from_clients)} unique user_ids: {user_ids_from_clients[:5]}")
-                
-                # Now fetch user details for these IDs only
-                if user_ids_from_clients:
-                    users_cursor = db.users.find({"id": {"$in": user_ids_from_clients}})
-                    users = await users_cursor.to_list(length=None)
-                else:
-                    users = []
-                    
-            except Exception as e:
-                print(f"  ⚠️ Error getting visible clienti: {e}")
-                # Fallback to base_query approach
-                visible_clienti_cursor = db.clienti.find(base_query, {"assigned_to": 1, "created_by": 1, "_id": 0})
-                visible_clienti = await visible_clienti_cursor.to_list(length=None)
-                
-                all_user_ids = set()
-                for cliente in visible_clienti:
-                    if cliente.get("assigned_to"):
-                        all_user_ids.add(cliente["assigned_to"])
-                    if cliente.get("created_by"):
-                        all_user_ids.add(cliente["created_by"])
-                
-                user_ids_from_clients = [uid for uid in all_user_ids if uid]
-                print(f"  Users from {len(visible_clienti)} visible clients (fallback): {len(user_ids_from_clients)} unique user_ids")
-                
-                # Now fetch user details for these IDs only
-                if user_ids_from_clients:
-                    users_cursor = db.users.find({"id": {"$in": user_ids_from_clients}})
-                    users = await users_cursor.to_list(length=None)
-                else:
-                    users = []
+        # Utenti presenti nei clienti visibili: distinct() sugli stessi filtri di visibilità (niente caricamento di tutti i clienti)
+        match = {**base_query, "is_deleted": {"$ne": True}} if base_query else {"is_deleted": {"$ne": True}}
+        assigned_ids = await db.clienti.distinct("assigned_to", match)
+        created_ids = await db.clienti.distinct("created_by", match)
+        user_ids_from_clients = [uid for uid in set(assigned_ids) | set(created_ids) if uid]
+        users = await db.users.find(
+            {"id": {"$in": user_ids_from_clients}}, {"_id": 0, "password_hash": 0}
+        ).to_list(length=5000) if user_ids_from_clients else []
         
         # Process users for display (common for all roles)
         print(f"  Found {len(users)} user details in users collection")
@@ -1370,32 +1298,8 @@ async def export_clienti_excel(
         
         # NEW: Add search filter for nome, cognome, CF, etc.
         if search and search.strip():
-            search_value = search.strip()
-            search_type_value = search_type or 'all'
-            
-            if search_type_value == 'all':
-                # Search in multiple fields (case-insensitive regex)
-                query["$or"] = [
-                    {"nome": {"$regex": search_value, "$options": "i"}},
-                    {"cognome": {"$regex": search_value, "$options": "i"}},
-                    {"codice_fiscale": {"$regex": search_value, "$options": "i"}},
-                    {"email": {"$regex": search_value, "$options": "i"}},
-                    {"telefono": {"$regex": search_value, "$options": "i"}},
-                    {"partita_iva": {"$regex": search_value, "$options": "i"}},
-                    {"id": {"$regex": search_value, "$options": "i"}}
-                ]
-            elif search_type_value == 'id':
-                query["id"] = {"$regex": search_value, "$options": "i"}
-            elif search_type_value == 'cognome':
-                query["cognome"] = {"$regex": search_value, "$options": "i"}
-            elif search_type_value == 'codice_fiscale':
-                query["codice_fiscale"] = {"$regex": search_value, "$options": "i"}
-            elif search_type_value == 'partita_iva':
-                query["partita_iva"] = {"$regex": search_value, "$options": "i"}
-            elif search_type_value == 'telefono':
-                query["telefono"] = {"$regex": search_value, "$options": "i"}
-            elif search_type_value == 'email':
-                query["email"] = {"$regex": search_value, "$options": "i"}
+            from cliente_search import search_by_type
+            query.setdefault("$and", []).append(search_by_type(search_type or 'all', search.strip()))
         
         # NEW: Add date range filter for creation period
         # (feb 2026) interpretazione Europe/Rome → UTC
@@ -2106,29 +2010,35 @@ async def assign_cliente(
         logging.error(f"❌ CLIENT ASSIGNMENT ERROR: {e}")
         raise HTTPException(status_code=500, detail=f"Errore interno: {str(e)}")
 
+_DISPLAY_NAME_CACHE: dict = {}
+
+
 @router.get("/users/display-name/{user_id}")
 async def get_user_display_name(
     user_id: str,
     current_user: User = Depends(get_current_user)
 ):
-    """Ottieni il nome visualizzabile di un utente per l'UI"""
+    """Ottieni il nome visualizzabile di un utente per l'UI (cache in memoria 60s)"""
     try:
-        user = await db.users.find_one({"id": user_id})
+        cached = _DISPLAY_NAME_CACHE.get(user_id)
+        if cached and time.monotonic() - cached[0] < 60:
+            return cached[1]
+        user = await db.users.find_one({"id": user_id}, {"_id": 0, "nome": 1, "cognome": 1, "username": 1, "role": 1})
         if user:
-            # Rimuovi _id per evitare problemi di serializzazione
-            if '_id' in user:
-                del user['_id']
-            
             display_name = f"{user.get('nome', '')} {user.get('cognome', '')}".strip()
             if not display_name:
                 display_name = user.get('username', user_id)
             
-            return {
+            result = {
                 "user_id": user_id,
                 "display_name": display_name,
                 "username": user.get('username'),
                 "role": user.get('role')
             }
+            if len(_DISPLAY_NAME_CACHE) > 5000:
+                _DISPLAY_NAME_CACHE.clear()
+            _DISPLAY_NAME_CACHE[user_id] = (time.monotonic(), result)
+            return result
         else:
             return {
                 "user_id": user_id,

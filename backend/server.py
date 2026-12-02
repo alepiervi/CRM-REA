@@ -1480,13 +1480,11 @@ async def get_active_qualifications(
                 raise HTTPException(status_code=403, detail="Access denied to this unit")
             
             # Get leads from specified unit
-            unit_leads = await db.leads.find({"unit_id": unit_id}).to_list(length=None)
-            lead_ids = [lead["id"] for lead in unit_leads]
+            lead_ids = await db.leads.distinct("id", {"unit_id": unit_id})
             query["lead_id"] = {"$in": lead_ids}
         elif current_user.role != UserRole.ADMIN and current_user.unit_id:
             # Referente - filter by their unit
-            unit_leads = await db.leads.find({"unit_id": current_user.unit_id}).to_list(length=None)
-            lead_ids = [lead["id"] for lead in unit_leads]
+            lead_ids = await db.leads.distinct("id", {"unit_id": current_user.unit_id})
             query["lead_id"] = {"$in": lead_ids}
         
         # Get active qualifications
@@ -1585,12 +1583,10 @@ async def get_qualification_analytics(
             if current_user.role != UserRole.ADMIN and current_user.unit_id != unit_id:
                 raise HTTPException(status_code=403, detail="Access denied to this unit")
             
-            unit_leads = await db.leads.find({"unit_id": unit_id}).to_list(length=None)
-            lead_ids = [lead["id"] for lead in unit_leads]
+            lead_ids = await db.leads.distinct("id", {"unit_id": unit_id})
             query["lead_id"] = {"$in": lead_ids}
         elif current_user.role != UserRole.ADMIN and current_user.unit_id:
-            unit_leads = await db.leads.find({"unit_id": current_user.unit_id}).to_list(length=None)
-            lead_ids = [lead["id"] for lead in unit_leads]
+            lead_ids = await db.leads.distinct("id", {"unit_id": current_user.unit_id})
             query["lead_id"] = {"$in": lead_ids}
         
         # Get all qualifications for analytics
@@ -5148,18 +5144,13 @@ async def get_responsabile_commessa_clienti(
         query["tipologia_contratto"] = tipologia_contratto
         
     if search:
-        query["$or"] = [
-            {"nome": {"$regex": search, "$options": "i"}},
-            {"cognome": {"$regex": search, "$options": "i"}},
-            {"email": {"$regex": search, "$options": "i"}},
-            {"telefono": {"$regex": search, "$options": "i"}}
-        ]
-    
-    # Get total count
+        from cliente_search import search_condition
+        query.setdefault("$and", []).append(search_condition(search.strip()))
+
     total = await db.clienti.count_documents(query)
     
     # Get clienti
-    clienti = await db.clienti.find(query).skip(skip).limit(limit).sort("created_at", -1).to_list(length=None)
+    clienti = await db.clienti.find(query).skip(skip).limit(limit).sort("created_at", -1).to_list(length=limit)
     
     return {
         "clienti": [{
@@ -5345,6 +5336,12 @@ async def startup_event():
     """
     try:
         logging.info("🚀 Running startup event...")
+
+        try:
+            from db_indexes import ensure_indexes
+            await ensure_indexes()
+        except Exception as _idx_err:
+            logging.warning(f"⚠️ Index creation failed (non-fatal): {_idx_err}")
 
         # ---- One-shot migration: legacy inline notes → cliente_note_history ----
         # Idempotent via marker doc in `system_migrations`.
@@ -5571,8 +5568,7 @@ async def get_documents(
             if document_type == "clienti":
                 # Get clienti from authorized commesse
                 clienti_query = {"commessa_id": {"$in": authorized_commesse}}
-                clienti = await db.clienti.find(clienti_query, {"id": 1}).to_list(length=None)
-                client_ids = [c["id"] for c in clienti]
+                client_ids = await db.clienti.distinct("id", clienti_query)
                 query["$and"] = [
                     {"document_type": "cliente"},
                     {"cliente_id": {"$in": client_ids}}
@@ -5580,8 +5576,7 @@ async def get_documents(
             else:
                 # For leads, we need to get leads from authorized commesse first
                 leads_query = {"gruppo": {"$in": authorized_commesse}}  # assuming gruppo is the commessa
-                leads = await db.leads.find(leads_query, {"id": 1}).to_list(length=None)
-                lead_ids = [l["id"] for l in leads]
+                lead_ids = await db.leads.distinct("id", leads_query)
                 query["$and"] = [
                     {"document_type": "lead"},
                     {"lead_id": {"$in": lead_ids}}
@@ -5596,8 +5591,7 @@ async def get_documents(
                     "commessa_id": {"$in": authorized_commesse},
                     "sub_agenzia_id": current_user.sub_agenzia_id
                 }
-                clienti = await db.clienti.find(clienti_query, {"id": 1}).to_list(length=None)
-                client_ids = [c["id"] for c in clienti]
+                client_ids = await db.clienti.distinct("id", clienti_query)
                 query["$and"] = [
                     {"document_type": "cliente"},
                     {"cliente_id": {"$in": client_ids}}
@@ -5608,8 +5602,7 @@ async def get_documents(
                     "gruppo": {"$in": authorized_commesse},
                     "sub_agenzia_id": current_user.sub_agenzia_id
                 }
-                leads = await db.leads.find(leads_query, {"id": 1}).to_list(length=None)
-                lead_ids = [l["id"] for l in leads]
+                lead_ids = await db.leads.distinct("id", leads_query)
                 query["$and"] = [
                     {"document_type": "lead"},
                     {"lead_id": {"$in": lead_ids}}
@@ -8652,15 +8645,8 @@ async def search_entities(
         
         if entity_type == "clienti":
             # Search in clienti collection
-            search_conditions = [
-                {"id": {"$regex": query, "$options": "i"}},
-                {"cognome": {"$regex": query, "$options": "i"}},
-                {"nome": {"$regex": query, "$options": "i"}},
-                {"email": {"$regex": query, "$options": "i"}},
-                {"telefono": {"$regex": query, "$options": "i"}},
-                {"codice_fiscale": {"$regex": query, "$options": "i"}},
-                {"partita_iva": {"$regex": query, "$options": "i"}}
-            ]
+            from cliente_search import search_by_type
+            search_conditions = [search_by_type("all", query)]
             
             # Apply role-based filtering for clienti
             base_query = {}

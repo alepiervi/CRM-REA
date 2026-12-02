@@ -156,6 +156,7 @@ import {
   Archive,
   RotateCcw
 } from "lucide-react";
+import { fetchUserDisplayName } from "../lib/userDisplayName";
 
 // Utilities e Auth estratti in moduli dedicati (refactoring giugno 2026)
 import {
@@ -649,7 +650,7 @@ const ClientiManagement = ({ selectedUnit, selectedCommessa, units, commesse: co
     if (userDisplayCache[userId]) return; // Già caricato o in caricamento
     
     try {
-      const response = await axios.get(`${API}/users/display-name/${userId}`);
+      const response = { data: await fetchUserDisplayName(userId) };
       setUserDisplayCache(prev => ({
         ...prev,
         [userId]: response.data.display_name
