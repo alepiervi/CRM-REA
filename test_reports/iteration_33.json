@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the performance changes: Mongo indexes, prefix/exact clienti search, filter-options using distinct, batched segmento lookups, cached display names, and the distinct('id') regressions. Backend: a new pytest file with 33 tests, all passing (admin, bo_segn_test, plus TEST_ responsabile_store, area_manager and backoffice_sub_agenzia users that were created and then deleted). UI: tested the ClientiManagement search as admin and as bo_segn_test, plus the View and Edit modals showing the assigned user name. No regressions found in the scope tested.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/clienti?search= (cliente_search.email_conditions)", "issue": "Email prefix matching is now case-sensitive. It checks the term as typed and in lowercase, so stored emails with uppercase letters (9 such records in the DB, e.g. TEST_E_1e371a@nureal.it) are not found when the user types them in lowercase or partly in lowercase. A substring search like 'nureal.it' or 'gmail' also no longer works. Fix: store a lowercased email (email_lc) and index it, or lowercase emails when saving."},
+      {"endpoint": "GET /api/clienti vs /api/clienti/export/excel", "issue": "The list uses search_condition() and ignores search_type (this was already the case). The export uses search_by_type('all'), which also matches an id prefix. Searching by client ID can therefore find a client in the export but not in the list."},
+      {"endpoint": "POST /api/auth/login", "issue": "Already present, not new: the response user object includes password_hash (bcrypt). It should be removed from the response."},
+      {"endpoint": "GET /api/status-colors", "issue": "Already present: returns 403 for backoffice_commessa (bo_segn_test), which logs a console error on the Clienti page. It does not block anything."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "EditClienteModal", "issues": ["'Nato/a' uses the browser's native date input (mm/dd/yyyy) instead of the shadcn calendar. This is not new."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_perf_indexes_search.py", "/app/test_reports/pytest/pytest_perf_results.xml"],
+  "action_items": [
+    "Optional: make email search case-insensitive in a way that can still use an index (lowercased email field plus index)",
+    "Optional: line up the id-prefix behaviour between the list search and the export search",
+    "Optional: remove password_hash from the /api/auth/login response"
+  ],
+  "critical_code_review_comments": [
+    "Confirmed in Mongo: db_indexes.ensure_indexes created all the requested indexes (clienti.id unique, created_at, commessa_id+created_at, sub_agenzia_id+created_at, assigned_to, created_by, servizio_id, status, codice_fiscale, telefono, partita_iva, email; clienti_logs cliente_id+timestamp; users id/username/role; note_history, locks, leads, workflow_nodes, node_connections).",
+    "filter-options now uses distinct() on assigned_to and created_by with the role filter plus is_deleted != True. The old \"'Query' object is not iterable\" error no longer shows in the backend logs.",
+    "routes/clienti.py (2477 lines) and server.py (9836 lines) are still far over the size guideline.",
+    "Several to_list(length=None) calls remain, e.g. the RESPONSABILE_PRESIDI user lookup in filter-options (lines ~774 and ~804) and the export clienti find (line ~1343). This is acceptable for the export, but the users lookup could use distinct('id').",
+    "The phone search assumes telefono is stored without separators. That holds for the current data (0 records with spaces or dashes), but data imported with spaces would not be found. telefono2 is not searched, and it was not searched before either."
+  ],
+  "updated_files": ["/app/backend/tests/test_perf_indexes_search.py"],
+  "success_rate": {"backend": "100% (33/33)", "frontend": "100%"},
+  "seed_data_creation": "Created 3 temporary TEST_perf_* users (responsabile_store, area_manager, backoffice_sub_agenzia) through POST /api/users and deleted them by id in teardown. Checked that 0 are left. No clienti were created or modified. The Edit modal was opened and closed as bo_segn_test, and no cliente_lock was left behind.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Regression file: tests/test_perf_indexes_search.py. Run with -p no:xdist and REACT_APP_BACKEND_URL exported. Test data: 21 clienti have telefono 3924929241, the CF prefix RSSMRA80A01H5016 exists, the email alessandro.piervincenzi@gmail.com is on 3 clienti, and one client has P.IVA 14885751009. Client 0b4e1f37 (commessa Fastweb) is assigned to ale9 and is useful for checking View/Edit display names. UI results: admin 'rssmra' = 6 rows, phone = 19; bo_segn_test phone = 15, 'rssmra' = 5. The search input placeholder is 'Cerca clienti...' and has no data-testid."
+}

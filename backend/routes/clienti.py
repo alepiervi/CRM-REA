@@ -668,8 +668,8 @@ async def get_clienti(
     
     # NEW: Search filter (name, email, phone, codice_fiscale, partita_iva)
     if search and search.strip():
-        from cliente_search import search_condition
-        search_conditions = search_condition(search.strip())
+        from cliente_search import search_by_type
+        search_conditions = search_by_type("all", search.strip())
 
         # Combine with existing query using $and
         if query:

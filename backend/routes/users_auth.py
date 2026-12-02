@@ -45,7 +45,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 # Auth endpoints
-@router.post("/auth/login", response_model=Token)
+@router.post("/auth/login", response_model=Token, response_model_exclude={"user": {"password_hash"}})
 async def login_for_access_token(form_data: UserLogin):
     user = await db.users.find_one({"username": form_data.username})
     if not user or not verify_password(form_data.password, user["password_hash"]):
@@ -119,6 +119,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
     if user_data:
         # Convert ObjectId to string and return raw data to ensure all fields are present
         user_data["_id"] = str(user_data["_id"])
+        user_data.pop("password_hash", None)
         # NEW (giu 2026): assicura sempre un fuso orario (default Europe/Rome per utenti legacy)
         user_data["timezone"] = user_data.get("timezone") or "Europe/Rome"
         # NEW (feb 2026): per gli utenti backoffice_sub_agenzia espone il flag della propria sub agenzia

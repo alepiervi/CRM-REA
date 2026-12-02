@@ -249,9 +249,9 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const loadStatusColors = async () => {
+  const loadStatusColors = async (tok) => {
     try {
-      const res = await axios.get(`${API}/status-colors`);
+      const res = await axios.get(`${API}/status-colors`, tok ? { headers: { Authorization: `Bearer ${tok}` } } : undefined);
       setStatusColorMap(res.data);
     } catch (e) { /* non bloccante */ }
   };
@@ -301,7 +301,7 @@ export const AuthProvider = ({ children }) => {
       setToken(access_token);
       setUser(userData);
       setActiveTimezone(userData?.timezone);
-      loadStatusColors();
+      loadStatusColors(access_token);
       localStorage.setItem("token", access_token);
       axios.defaults.headers.common["Authorization"] = `Bearer ${access_token}`;
       

@@ -17,7 +17,8 @@ def _contains_i(field: str, value: str) -> dict:
 
 
 def email_conditions(t: str) -> list:
-    return [_prefix("email", v) for v in dict.fromkeys([t, t.lower()])]
+    # Prefisso ancorato case-insensitive (le email salvate possono avere maiuscole)
+    return [{"email": {"$regex": "^" + re.escape(t), "$options": "i"}}]
 
 
 def phone_conditions(t: str) -> list:
