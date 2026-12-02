@@ -342,26 +342,8 @@ async def assign_lead_to_agent(lead: Lead):
             # Auto-assignment disabled - assign directly to referente or agent in this Unit
             logging.info(f"[ASSIGN] Auto-assignment disabled for unit {lead.unit_id} ({unit.get('nome')}). Looking for referente or agent...")
             
-            # First try to find a referente for this unit
-            assignee = await db.users.find_one({
-                "$or": [
-                    {"unit_id": lead.unit_id},
-                    {"unit_autorizzate": lead.unit_id}
-                ],
-                "role": "referente",
-                "is_active": True
-            })
-            
-            # If no referente found, try to find an agent
-            if not assignee:
-                assignee = await db.users.find_one({
-                    "$or": [
-                        {"unit_id": lead.unit_id},
-                        {"unit_autorizzate": lead.unit_id}
-                    ],
-                    "role": "agente",
-                    "is_active": True
-                })
+            # Smistamento disattivato: il lead resta NON assegnato
+            assignee = None
             
             if assignee:
                 assignee_id = assignee["id"]

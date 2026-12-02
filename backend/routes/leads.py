@@ -97,26 +97,8 @@ async def create_lead(lead_data: LeadCreate):
             # Auto-assignment disabled - assign directly to referente or agent in this Unit
             logging.info(f"[CREATE-LEAD] Unit {lead_obj.unit_id} has auto_assign disabled. Looking for referente or agent...")
             
-            # First try to find a referente for this unit
-            assignee = await db.users.find_one({
-                "$or": [
-                    {"unit_id": lead_obj.unit_id},
-                    {"unit_autorizzate": lead_obj.unit_id}
-                ],
-                "role": "referente",
-                "is_active": True
-            })
-            
-            # If no referente found, try to find an agent
-            if not assignee:
-                assignee = await db.users.find_one({
-                    "$or": [
-                        {"unit_id": lead_obj.unit_id},
-                        {"unit_autorizzate": lead_obj.unit_id}
-                    ],
-                    "role": "agente",
-                    "is_active": True
-                })
+            # Smistamento disattivato: il lead resta NON assegnato
+            assignee = None
             
             if assignee:
                 assignee_id = assignee["id"]
@@ -304,26 +286,8 @@ async def create_lead_webhook_get(
             # Auto-assignment disabled - assign directly to referente or agent in this Unit
             logging.info(f"[WEBHOOK GET] Unit {final_unit_id} has auto_assign disabled. Looking for referente or agent...")
             
-            # First try to find a referente for this unit
-            assignee = await db.users.find_one({
-                "$or": [
-                    {"unit_id": final_unit_id},
-                    {"unit_autorizzate": final_unit_id}
-                ],
-                "role": "referente",
-                "is_active": True
-            })
-            
-            # If no referente found, try to find an agent
-            if not assignee:
-                assignee = await db.users.find_one({
-                    "$or": [
-                        {"unit_id": final_unit_id},
-                        {"unit_autorizzate": final_unit_id}
-                    ],
-                    "role": "agente",
-                    "is_active": True
-                })
+            # Smistamento disattivato: il lead resta NON assegnato
+            assignee = None
             
             if assignee:
                 assignee_id = assignee["id"]
@@ -471,26 +435,8 @@ async def create_lead_webhook_post(lead_data: LeadCreate):
                 # Auto-assignment disabled - assign directly to referente or agent in this Unit
                 logging.info(f"[WEBHOOK POST] Unit {unit_id} has auto_assign disabled. Looking for referente or agent...")
                 
-                # First try to find a referente for this unit
-                assignee = await db.users.find_one({
-                    "$or": [
-                        {"unit_id": unit_id},
-                        {"unit_autorizzate": unit_id}
-                    ],
-                    "role": "referente",
-                    "is_active": True
-                })
-                
-                # If no referente found, try to find an agent
-                if not assignee:
-                    assignee = await db.users.find_one({
-                        "$or": [
-                            {"unit_id": unit_id},
-                            {"unit_autorizzate": unit_id}
-                        ],
-                        "role": "agente",
-                        "is_active": True
-                    })
+                # Smistamento disattivato: il lead resta NON assegnato
+                assignee = None
                 
                 if assignee:
                     assignee_id = assignee["id"]
@@ -907,11 +853,7 @@ async def update_lead(lead_id: str, lead_update: LeadUpdate, current_user: User 
                     # Auto-assignment disabled - assign directly to the Unit's referente
                     logging.info(f"[AUTO-ASSIGN] Unit {unit_id} has auto_assign disabled. Looking for referente...")
                     
-                    referente = await db.users.find_one({
-                        "unit_id": unit_id,
-                        "role": "referente",
-                        "is_active": True
-                    })
+                    referente = None  # Smistamento disattivato: il lead resta NON assegnato
                     
                     if referente:
                         referente_id = referente["id"]
@@ -1122,26 +1064,8 @@ async def webhook_receive_lead(unit_id: str, lead_data: LeadCreate):
         if not unit.get("auto_assign_enabled", True):
             logging.info(f"[WEBHOOK] Unit {unit_id} has auto_assign disabled. Looking for referente or agent...")
             
-            # First try to find a referente for this unit
-            assignee = await db.users.find_one({
-                "$or": [
-                    {"unit_id": unit_id},
-                    {"unit_autorizzate": unit_id}
-                ],
-                "role": "referente",
-                "is_active": True
-            })
-            
-            # If no referente found, try to find an agent
-            if not assignee:
-                assignee = await db.users.find_one({
-                    "$or": [
-                        {"unit_id": unit_id},
-                        {"unit_autorizzate": unit_id}
-                    ],
-                    "role": "agente",
-                    "is_active": True
-                })
+            # Smistamento disattivato: il lead resta NON assegnato
+            assignee = None
             
             if assignee:
                 assigned_agent_id = assignee["id"]
@@ -1439,26 +1363,8 @@ async def webhook_receive_lead_get(
         if unit and not unit.get("auto_assign_enabled", True):
             logging.info(f"[WEBHOOK GET {unit_id}] Unit has auto_assign disabled. Looking for referente or agent...")
             
-            # First try to find a referente for this unit
-            assignee = await db.users.find_one({
-                "$or": [
-                    {"unit_id": unit_id},
-                    {"unit_autorizzate": unit_id}
-                ],
-                "role": "referente",
-                "is_active": True
-            })
-            
-            # If no referente found, try to find an agent
-            if not assignee:
-                assignee = await db.users.find_one({
-                    "$or": [
-                        {"unit_id": unit_id},
-                        {"unit_autorizzate": unit_id}
-                    ],
-                    "role": "agente",
-                    "is_active": True
-                })
+            # Smistamento disattivato: il lead resta NON assegnato
+            assignee = None
             
             if assignee:
                 assignee_id = assignee["id"]
