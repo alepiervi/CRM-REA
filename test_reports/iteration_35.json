@@ -1,0 +1,29 @@
+{
+  "summary": "Case-insensitive clienti search re-test. Backend: 54/54 pass (new test_cliente_search_case_insensitive.py 21 + regression test_perf_indexes_search.py 33). Lowercase/UPPERCASE/Mixed give identical id sets for nome/cognome, full name, ragione sociale, CF prefix, email prefix, ID prefix (admin and bo_segn_test), for every search_type over the API, for search-entities and for both Excel exports (sync and async job). UI (admin): case-insensitive search works ('piervincenzi'/'PIERVINCENZI'/'alessandro piervincenzi' -> 19, 'bncmra80'/'BNCMRA80' -> 2, 'ALESSANDRO.PIER' -> 3). BUG: the list does not use the search type dropdown. The list requests (fetchClientiDirect and fetchClienti) never send search_type, so picking e.g. 'Codice Fiscale' and typing 'piervincenzi' still shows 19 results (the API with search_type=codice_fiscale returns 0). Changing the dropdown also does not re-run the search. Only the Excel export sends search_type, so the export and the on-screen list can differ.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "/api/search-entities (entity_type=leads)", "issue": "Lead branch still uses unescaped user input in $regex (server.py ~8677). Characters like '(' or '+' can cause errors or wrong matches. Not in scope for this fix."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Clienti search with a type other than 'Tutti i campi'", "issue": "ClientiManagement.jsx fetchClientiDirect (~line 500) and fetchClienti (~line 405) append 'search' but not 'search_type'. Only the export (line 772) sends it. handleSearchTypeChange (~535) only calls setSearchType and does not refetch. Fix: add params.append('search_type', searchType) in both fetches, and refetch when the type changes if a query is present. Keep in mind that the debounced closure captures searchType, so pass the type explicitly.", "affected_selectors": ["input[placeholder='Cerca clienti...']", "Select 'Tipo ricerca'"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_cliente_search_case_insensitive.py", "/app/backend/tests/test_perf_indexes_search.py", "/app/test_reports/pytest/pytest_results_case.xml"],
+  "action_items": [
+    "Send search_type in fetchClientiDirect and fetchClienti in ClientiManagement.jsx, and re-run the search when the dropdown changes.",
+    "Add data-testid to the clienti search input and the search-type SelectTrigger and items (they have none today).",
+    "Optional: escape the query in the search-entities leads regex."
+  ],
+  "critical_code_review_comments": [
+    "cliente_search.py is clean: re.escape is used and every pattern uses the 'i' option. Note that anchored regexes with the 'i' option cannot use the index tightly (bounds scan). This is fine at the current size (133 clienti) but slower at scale. A collation index or lowercase shadow fields would scale better.",
+    "In 'all' mode, a numeric term only checks telefono/partita_iva (plus the id prefix). Fine as designed."
+  ],
+  "updated_files": ["/app/backend/tests/test_cliente_search_case_insensitive.py"],
+  "success_rate": {"backend": "100%", "frontend": "80% (case-insensitive OK; dropdown search type not applied to list)"},
+  "seed_data_creation": "None. Read-only searches and exports only.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Samples: cognome Piervincenzi (19 admin results), CF BNCMRA80A01F205X (2), email prefix alessandro.pier (3), giuseppebismara@gmail.com, ragione sociale 'Weprofit srl', id 8aed1232-.... TEST_E_* clienti are soft-deleted, so they are correctly excluded. No responsabile_commessa credentials in test_credentials.md; RBAC was checked with bo_segn_test. After the FE fix, check that Codice Fiscale + 'piervincenzi' shows 0 results in the UI."
+}

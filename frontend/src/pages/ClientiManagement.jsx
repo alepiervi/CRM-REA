@@ -242,6 +242,7 @@ const ClientiManagement = ({ selectedUnit, selectedCommessa, units, commesse: co
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchType, setSearchType] = useState('all');
+  const searchTypeRef = useRef('all');
   const searchTimeoutRef = React.useRef(null); // Use ref instead of window variable
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false); // Mobile: collapsed by default
   const [dateFilter, setDateFilter] = useState({
@@ -404,6 +405,7 @@ const ClientiManagement = ({ selectedUnit, selectedCommessa, units, commesse: co
       const effectiveSearch = searchValue !== null ? searchValue : searchQuery;
       if (effectiveSearch && effectiveSearch.trim()) {
         params.append('search', effectiveSearch.trim());
+        params.append('search_type', searchTypeRef.current);
       }
       
       const response = await axios.get(`${API}/clienti?${params}`);
@@ -499,6 +501,7 @@ const ClientiManagement = ({ selectedUnit, selectedCommessa, units, commesse: co
       // Only add search if not empty
       if (searchValue && searchValue.trim()) {
         params.append('search', searchValue.trim());
+        params.append('search_type', searchTypeRef.current);
       }
       
       const response = await axios.get(`${API}/clienti?${params}`);
@@ -534,6 +537,11 @@ const ClientiManagement = ({ selectedUnit, selectedCommessa, units, commesse: co
   // Handle search type change
   const handleSearchTypeChange = (type) => {
     setSearchType(type);
+    searchTypeRef.current = type;
+    if (searchQuery && searchQuery.trim()) {
+      setCurrentPage(1);
+      fetchClientiDirect(searchQuery);
+    }
   };
 
   const createCliente = async (clienteData) => {
