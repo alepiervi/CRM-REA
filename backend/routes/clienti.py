@@ -166,6 +166,7 @@ async def get_clienti(
     commessa_id_filter: Optional[List[str]] = Query(None),  # Multi (separate from main commessa_id)
     commessa_id_filter_exclude: Optional[List[str]] = Query(None),
     search: Optional[str] = None,  # NEW: Search by name, email, phone, codice_fiscale
+    search_type: Optional[str] = None,  # all|id|cognome|codice_fiscale|partita_iva|telefono|email
     date_from: Optional[str] = None,  # NEW: Date range filter (YYYY-MM-DD, start of day UTC)
     date_to: Optional[str] = None,    # NEW: Date range filter (YYYY-MM-DD, end of day UTC)
     page: int = 1,  # NEW: Page number (1-based)
@@ -669,7 +670,7 @@ async def get_clienti(
     # NEW: Search filter (name, email, phone, codice_fiscale, partita_iva)
     if search and search.strip():
         from cliente_search import search_by_type
-        search_conditions = search_by_type("all", search.strip())
+        search_conditions = search_by_type(search_type or "all", search.strip())
 
         # Combine with existing query using $and
         if query:

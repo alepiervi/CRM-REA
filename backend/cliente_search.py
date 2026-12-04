@@ -1,7 +1,7 @@
 """Condizioni di ricerca clienti ottimizzate per indici.
 
-Codice fiscale, telefono, P.IVA ed email usano match per prefisso (regex ancorata e case-sensitive,
-che MongoDB risolve con l'indice). Solo nome/cognome/ragione sociale restano "contiene" case-insensitive.
+Codice fiscale, telefono, P.IVA ed email usano match per prefisso (regex ancorata, case-insensitive,
+risolta tramite indice). Solo nome/cognome/ragione sociale restano "contiene" case-insensitive.
 """
 import re
 
@@ -9,7 +9,8 @@ NAME_FIELDS = ["nome", "cognome", "ragione_sociale"]
 
 
 def _prefix(field: str, value: str) -> dict:
-    return {field: {"$regex": "^" + re.escape(value)}}
+    # Prefisso ancorato case-insensitive: maiuscole/minuscole indifferenti (es. "rssmra" trova "RSSMRA...")
+    return {field: {"$regex": "^" + re.escape(value), "$options": "i"}}
 
 
 def _contains_i(field: str, value: str) -> dict:
@@ -18,7 +19,7 @@ def _contains_i(field: str, value: str) -> dict:
 
 def email_conditions(t: str) -> list:
     # Prefisso ancorato case-insensitive (le email salvate possono avere maiuscole)
-    return [{"email": {"$regex": "^" + re.escape(t), "$options": "i"}}]
+    return [_prefix("email", t)]
 
 
 def phone_conditions(t: str) -> list:
@@ -34,7 +35,7 @@ def piva_conditions(t: str) -> list:
 
 
 def cf_conditions(t: str) -> list:
-    return [_prefix("codice_fiscale", t.upper())]
+    return [_prefix("codice_fiscale", t)]
 
 
 def token_condition(tok: str) -> dict:
