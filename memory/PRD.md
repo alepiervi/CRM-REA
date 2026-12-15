@@ -550,3 +550,4 @@ Vedi `/app/memory/test_credentials.md`
 - (dic 2026) Visualizza legge SOLO da Aruba Drive (credenziali di sistema) e mostra una pagina con barra 'Aruba Drive' + percorso + Scarica; doc in attesa vengono copiati su Aruba al click, altrimenti 409. Upload multiplo ora salva in GridFS fallback con sync pending. Testato iteration_39.
 - (dic 2026) Fix tasti Visualizza/Scarica nascosti: percorso Aruba lungo allargava la tabella documenti (table-fixed + truncate min-w-0).
 - (dic 2026) Nuovo cliente: ICCID obbligatorio per ogni SIM con commessa Vodafone + tipologia Mobile; Codice POD obbligatorio con Fastweb + Energia. Testato iteration_40.
+- (dic 2026) list-folders Aruba: retry x3, timeout 25s, errori chiari (504 timeout, 400 credenziali). RCA prod: TCP verso vkbu5u.arubadrive.com (209.227.225.27:443) in timeout dal cluster di produzione = blocco firewall/IP lato Aruba.
