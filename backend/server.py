@@ -7041,78 +7041,81 @@ async def list_nextcloud_folders(config: dict):
             </d:prop>
         </d:propfind>'''
         
-        async with aiohttp.ClientSession() as session:
-            async with session.request(
-                'PROPFIND',
-                webdav_base,
-                auth=auth,
-                data=propfind_body,
-                headers={
-                    'Depth': '1',
-                    'Content-Type': 'application/xml',
-                    'User-Agent': 'Mozilla/5.0 (Nextcloud)',
-                    'OCS-APIRequest': 'true'
-                },
-                timeout=aiohttp.ClientTimeout(total=10)
-            ) as resp:
-                if resp.status == 207:  # Multi-Status
-                    xml_text = await resp.text()
+        resp_status, xml_text = None, ""
+        last_error = None
+        for attempt in range(3):
+            try:
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25, connect=10)) as session:
+                    async with session.request('PROPFIND', webdav_base, auth=auth, data=propfind_body, headers={
+                        'Depth': '1', 'Content-Type': 'application/xml',
+                        'User-Agent': 'Mozilla/5.0 (Nextcloud)', 'OCS-APIRequest': 'true'}) as r:
+                        resp_status, xml_text = r.status, await r.text()
+                break
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                last_error = e
+                logging.warning(f"⚠️ PROPFIND tentativo {attempt + 1} fallito: {type(e).__name__}: {e}")
+                await asyncio.sleep(2 * (attempt + 1))
+        if resp_status is None:
+            logging.error(f"❌ Aruba Drive non raggiungibile ({base_url}): {type(last_error).__name__}: {last_error}")
+            raise HTTPException(status_code=504, detail=f"Aruba Drive non risponde ({base_url}): connessione scaduta dopo 3 tentativi. Riprova tra qualche minuto.")
+        if resp_status == 207:  # Multi-Status
+            
+            # Parse XML to extract folder names
+            import xml.etree.ElementTree as ET
+            
+            folders = []
+            root = ET.fromstring(xml_text)
+            
+            # Namespace handling for DAV
+            namespaces = {'d': 'DAV:'}
+            
+            for response in root.findall('.//d:response', namespaces):
+                # Get href (path)
+                href = response.find('d:href', namespaces)
+                if href is not None:
+                    path = href.text
                     
-                    # Parse XML to extract folder names
-                    import xml.etree.ElementTree as ET
+                    # Check if it's a collection (folder)
+                    resourcetype = response.find('.//d:resourcetype', namespaces)
+                    is_collection = resourcetype.find('d:collection', namespaces) is not None
                     
-                    folders = []
-                    root = ET.fromstring(xml_text)
-                    
-                    # Namespace handling for DAV
-                    namespaces = {'d': 'DAV:'}
-                    
-                    for response in root.findall('.//d:response', namespaces):
-                        # Get href (path)
-                        href = response.find('d:href', namespaces)
-                        if href is not None:
-                            path = href.text
+                    if is_collection:
+                        # Extract folder name from path
+                        folder_name = path.rstrip('/').split('/')[-1]
+                        
+                        # Skip root and hidden folders
+                        if folder_name and not folder_name.startswith('.') and folder_name != username:
+                            # Get display name if available
+                            displayname = response.find('.//d:displayname', namespaces)
+                            display = displayname.text if displayname is not None and displayname.text else folder_name
                             
-                            # Check if it's a collection (folder)
-                            resourcetype = response.find('.//d:resourcetype', namespaces)
-                            is_collection = resourcetype.find('d:collection', namespaces) is not None
-                            
-                            if is_collection:
-                                # Extract folder name from path
-                                folder_name = path.rstrip('/').split('/')[-1]
-                                
-                                # Skip root and hidden folders
-                                if folder_name and not folder_name.startswith('.') and folder_name != username:
-                                    # Get display name if available
-                                    displayname = response.find('.//d:displayname', namespaces)
-                                    display = displayname.text if displayname is not None and displayname.text else folder_name
-                                    
-                                    folders.append({
-                                        "name": folder_name,
-                                        "display_name": display,
-                                        "path": f"/{folder_name}"
-                                    })
-                    
-                    logging.info(f"✅ Found {len(folders)} folders")
-                    
-                    return {
-                        "success": True,
-                        "folders": folders
-                    }
-                    
-                elif resp.status == 401:
-                    raise HTTPException(
-                        status_code=401,
-                        detail="Credenziali non valide. Verifica username e password."
-                    )
-                else:
-                    error_text = await resp.text()
-                    logging.error(f"❌ PROPFIND failed: {resp.status} - {error_text}")
-                    raise HTTPException(
-                        status_code=resp.status,
-                        detail=f"Impossibile connettersi a Nextcloud: {resp.status}"
-                    )
-                    
+                            folders.append({
+                                "name": folder_name,
+                                "display_name": display,
+                                "path": f"/{folder_name}"
+                            })
+            
+            logging.info(f"✅ Found {len(folders)} folders")
+            
+            return {
+                "success": True,
+                "folders": folders
+            }
+            
+        elif resp_status == 401:
+            raise HTTPException(
+                status_code=400,
+                detail="Credenziali Aruba Drive non valide. Verifica username e password."
+            )
+        else:
+            logging.error(f"❌ PROPFIND failed: {resp_status} - {xml_text[:300]}")
+            raise HTTPException(
+                status_code=502,
+                detail=f"Aruba Drive ha risposto con errore {resp_status}"
+            )
+
+    except HTTPException:
+        raise
     except aiohttp.ClientError as e:
         logging.error(f"❌ Connection error: {e}")
         raise HTTPException(
@@ -7140,6 +7143,8 @@ async def test_aruba_drive_connection(config: dict):
         # Use new list-folders endpoint for actual test
         return await list_nextcloud_folders(config)
         
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"Error testing Aruba Drive config: {e}")
         raise HTTPException(status_code=400, detail=str(e))
