@@ -58,6 +58,7 @@ import { MultiSelectFilter } from "../../components/MultiSelectFilter";
 import { SpokiAdminConfig } from "../../components/spoki/SpokiAdminConfig";
 import { AppointmentsCalendar } from "../../components/spoki/AppointmentsCalendar";
 import { AIConversations } from "../../components/spoki/AIConversations";
+import { viewDocument } from "../../lib/viewDocument";
 import { LeadConversationsTab } from "../../components/spoki/LeadConversationsTab";
 import { WorkflowFoldersSidebar } from "../../components/workflow/WorkflowFoldersSidebar";
 import { WorkflowTestModeDialog } from "../../components/workflow/WorkflowTestModeDialog";
@@ -378,33 +379,9 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
     }
   };
   const handleView = async (documentId, filename) => {
-    try {
-      // Use authenticated request (same as download but for viewing)
-      const response = await axios.get(`${API}/documents/${documentId}/view`, {
-        responseType: 'blob', // Get file as blob
-      });
-
-      // Create blob URL and open in new tab for viewing
-      const blob = new Blob([response.data], { 
-        type: response.headers['content-type'] || 'application/pdf' 
-      });
-      const url = window.URL.createObjectURL(blob);
-      
-      // Open in new tab for viewing
-      const newWindow = window.open(url, '_blank');
-      
-      // Clean up blob URL after a delay to ensure it loads
-      setTimeout(() => {
-        window.URL.revokeObjectURL(url);
-      }, 5000);
-      
-    } catch (error) {
-      console.error("Error viewing document:", error);
-      toast({
-        title: "Errore",
-        description: error.response?.data?.detail || "Errore nella visualizzazione del documento",
-        variant: "destructive",
-      });
+    const result = await viewDocument(documentId, filename);
+    if (!result.ok) {
+      toast({ title: "Errore", description: result.message, variant: "destructive" });
     }
   };
 

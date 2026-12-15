@@ -128,6 +128,9 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
     kind = "inline" if inline else "attachment"
     display_name = document.get("filename") or document.get("original_filename") or "documento"
     media_type = document.get("file_type") or "application/octet-stream"
+    if media_type in ("application/octet-stream", "binary/octet-stream"):
+        import mimetypes
+        media_type = mimetypes.guess_type(display_name)[0] or media_type
 
     if document.get("storage_type") == "gridfs" and document.get("gridfs_id"):
         content = await read_gridfs(document["gridfs_id"])
