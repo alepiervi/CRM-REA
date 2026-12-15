@@ -684,26 +684,26 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                   {/* Desktop Table View */}
                   <div className="hidden lg:block">
                     <div className="overflow-x-auto">
-                      <table className="w-full">
+                      <table className="w-full table-fixed">
                         <thead>
                           <tr className="border-b border-slate-200">
-                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm">File</th>
-                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm">Tipo</th>
-                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm">Dimensione</th>
+                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm w-[30%]">File</th>
+                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm w-20">Tipo</th>
+                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm w-28">Dimensione</th>
                             <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm">Cloud Storage</th>
-                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm">Data</th>
-                            <th className="text-center py-3 px-4 font-semibold text-slate-700 text-sm">Azioni</th>
+                            <th className="text-left py-3 px-4 font-semibold text-slate-700 text-sm w-24">Data</th>
+                            <th className="text-center py-3 px-4 font-semibold text-slate-700 text-sm w-36">Azioni</th>
                           </tr>
                         </thead>
                         <tbody>
                           {documents.map((doc, index) => (
                             <tr key={doc.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
                               <td className="py-4 px-4">
-                                <div className="flex items-center space-x-3">
+                                <div className="flex items-center space-x-3 min-w-0">
                                   <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0">
                                     <FileText className="w-4 h-4 text-blue-600" />
                                   </div>
-                                  <span className="font-medium text-slate-900 text-sm break-words min-w-[160px] inline-block">{doc.original_filename || doc.filename}</span>{doc.aruba_sync_pending && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" data-testid={`doc-sync-pending-${doc.id}`}>In attesa di copia su Aruba</span>}
+                                  <span className="font-medium text-slate-900 text-sm break-all min-w-0">{doc.original_filename || doc.filename}</span>{doc.aruba_sync_pending && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" data-testid={`doc-sync-pending-${doc.id}`}>In attesa di copia su Aruba</span>}
                                 </div>
                               </td>
                               <td className="py-4 px-4">
@@ -718,9 +718,9 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                 {doc.aruba_sync_pending ? (
                                   <span className="text-xs text-amber-700" data-testid={`doc-storage-pending-${doc.id}`}>In attesa di copia su Aruba</span>
                                 ) : doc.cloud_path || doc.aruba_drive_path ? (
-                                  <div className="flex items-center space-x-2">
-                                    <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                                    <span className="text-xs text-slate-600 max-w-xs truncate" title={doc.cloud_path || doc.aruba_drive_path}>
+                                  <div className="flex items-center space-x-2 min-w-0">
+                                    <div className="w-2 h-2 bg-green-500 rounded-full flex-shrink-0"></div>
+                                    <span className="text-xs text-slate-600 block truncate min-w-0" title={doc.cloud_path || doc.aruba_drive_path}>
                                       {doc.storage_type === 'nextcloud' && '☁️ '}
                                       {doc.cloud_path || doc.aruba_drive_path}
                                     </span>
