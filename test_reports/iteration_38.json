@@ -1,0 +1,35 @@
+{
+  "summary": "Verified the fix for 'View document gives an error'. Backend: new test_document_view_mime.py passes 5/5. Uploads were sent as application/octet-stream, and the stored file_type stays octet-stream. Even so, /view returns application/pdf, image/png and the docx MIME, with Content-Disposition: inline and exact bytes. /download returns attachment. A record pointing to a missing Aruba path returns 404 with detail 'File non trovato su Aruba Drive'. UI (admin, Fastweb client 547ba636, Documents modal): uploaded tiny TEST_ui38 .pdf/.png/.docx/.txt to the real Aruba Drive Fastweb. View on txt and png opens a new tab at a blob: URL and the content renders (the txt body text was checked). View on pdf navigates the new tab to the blob. Headless Chromium has no PDF viewer, so it turns that into a download; this is expected and in a real browser the PDF renders. View on docx closes the tab and downloads the file. No error toasts appeared. View on the missing-file doc closes the tab and shows the toast 'Errore - File non trovato su Aruba Drive'. Download still works ('Download Completato', correct bytes). The Documents page (DocumentsManagement in Documents.jsx) is not imported or routed anywhere, and App.js:1657 says it was removed from the sidebar. It cannot be reached in the UI and was only reviewed in code: it calls the same viewDocument helper.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "POST /api/documents/upload", "issue": "file_type is stored as whatever the browser sends (application/octet-stream is saved as-is). serve_document now compensates, but list badges then show the raw MIME. Consider normalizing it at upload with mimetypes.guess_type."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "ClientDocumentsModal", "issues": [
+        "At 1920px the table is wider than the dialog: the Azioni column and the right side of the cards are clipped (the download and delete buttons are partly hidden behind the edge until you scroll horizontally).",
+        "The File column is very narrow: filenames wrap 2-3 characters per line ('TE/ST/_ui/38.'). Meanwhile the Tipo badge shows the full MIME 'VND.OPENXMLFORMATS-OFFICEDOCUMENT.WORDPROCESSINGML.DOCUMENT'; show the extension (DOCX) instead.",
+        "Downloading from the View action of a docx uses doc.filename (the sanitized 'RETEST_Sky..._3339998888_TEST_ui38.docx'), while the Download button uses original_filename. Pass original_filename to handleView as well."
+      ]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_document_view_mime.py", "/app/test_reports/pytest/pytest_doc_view_it38.xml"],
+  "action_items": [
+    "Minor: in ClientDocumentsModal, pass doc.original_filename || doc.filename to handleView so the downloaded name of non-viewable files is consistent",
+    "Minor: fix the modal table overflow and the narrow File column; show the extension instead of the long MIME in Tipo",
+    "Minor: Documents.jsx DocumentsManagement is dead code (not imported anywhere). Remove it, or re-route it if it is still needed",
+    "Optional: normalize file_type at upload (guess from the extension when the browser sends octet-stream)"
+  ],
+  "critical_code_review_comments": [
+    "viewDocument.js: if window.open is blocked (win null) and the type is viewable, the code falls through to saveBlob, so the file downloads as a fallback. That is acceptable.",
+    "viewDocument.js: the error toast is the only feedback after the placeholder tab closes, and it disappears in about 5-8s; acceptable.",
+    "In iteration_37 the hardcoded Aruba password defaults in routes/documents.py and the unauthenticated /documents/upload-debug were flagged; they are still worth fixing."
+  ],
+  "updated_files": ["/app/backend/tests/test_document_view_mime.py (new)"],
+  "success_rate": {"backend": "100% (5/5)", "frontend": "100% of reachable flows (Documents page unreachable, so not UI-tested)"},
+  "seed_data_creation": "Temporary only: 3 API-uploaded and 4 UI-uploaded TEST docs plus 2 fake missing-file records were all deleted by id (0 left in DB). The tiny TEST files stay on the real Aruba Drive under /FASTWEB, because DELETE only removes the DB record.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest tests/test_document_view_mime.py -p no:xdist -s (about 20s). UI: log in, get_by_text('Clienti', exact=True), [data-testid=cliente-documents-btn-547ba636-...], [data-testid=client-docs-file-input] plus client-docs-upload-btn (wait about 30s), then client-doc-view-{id} with context.expect_page(). The PDF blob shows up as a download in headless Chromium. Toasts disappear quickly: poll 'ol li' right after the /view response."
+}

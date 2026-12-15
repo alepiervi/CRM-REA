@@ -1,5 +1,6 @@
 """Route: Upload e gestione documenti — estratte da server.py (refactoring fase 3, giugno 2026)."""
 import asyncio
+import mimetypes
 import io
 import json
 import logging
@@ -314,7 +315,7 @@ async def upload_document(
             "cloud_path": aruba_drive_path if storage_type == "nextcloud" else None,
             "aruba_drive_path": aruba_drive_path or f"/local/{entity_type}/{entity_id}/{unique_filename}",  # Legacy field
             "file_size": len(content),
-            "file_type": file.content_type or "application/octet-stream",
+            "file_type": (file.content_type if file.content_type and file.content_type != "application/octet-stream" else None) or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream",
             "created_by": uploaded_by,
             "created_at": datetime.now(timezone.utc),
             "storage_type": storage_type,
@@ -342,7 +343,7 @@ async def upload_document(
                 metadata={
                     "document_id": document_data["id"],
                     "file_size": len(content),
-                    "file_type": file.content_type or "application/octet-stream",
+                    "file_type": (file.content_type if file.content_type and file.content_type != "application/octet-stream" else None) or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream",
                     "aruba_drive_path": document_data["aruba_drive_path"],
                     "original_filename": file.filename
                 }

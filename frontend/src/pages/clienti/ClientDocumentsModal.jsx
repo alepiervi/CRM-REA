@@ -703,12 +703,12 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                   <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0">
                                     <FileText className="w-4 h-4 text-blue-600" />
                                   </div>
-                                  <span className="font-medium text-slate-900 text-sm break-all">{doc.original_filename || doc.filename}</span>{doc.aruba_sync_pending && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" data-testid={`doc-sync-pending-${doc.id}`}>In attesa di copia su Aruba</span>}
+                                  <span className="font-medium text-slate-900 text-sm break-words min-w-[160px] inline-block">{doc.original_filename || doc.filename}</span>{doc.aruba_sync_pending && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" data-testid={`doc-sync-pending-${doc.id}`}>In attesa di copia su Aruba</span>}
                                 </div>
                               </td>
                               <td className="py-4 px-4">
                                 <Badge variant="secondary" className="text-xs">
-                                  {doc.file_type?.split('/')[1]?.toUpperCase() || 'DOC'}
+                                  {((doc.original_filename || doc.filename || '').split('.').pop() || 'DOC').toUpperCase().slice(0, 5)}
                                 </Badge>
                               </td>
                               <td className="py-4 px-4 text-sm text-slate-600">
@@ -744,7 +744,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => handleView(doc.id, doc.filename)}
+                                    onClick={() => handleView(doc.id, doc.original_filename || doc.filename)}
                                     className="h-8 w-8 p-0"
                                     title="Visualizza documento"
                                     data-testid={`client-doc-view-${doc.id}`}
@@ -795,7 +795,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                 <h4 className="font-medium text-slate-900 text-sm truncate">{doc.original_filename || doc.filename}</h4>
                                 <div className="flex items-center space-x-3 mt-1">
                                   <Badge variant="secondary" className="text-xs">
-                                    {doc.file_type?.split('/')[1]?.toUpperCase() || 'DOC'}
+                                    {((doc.original_filename || doc.filename || '').split('.').pop() || 'DOC').toUpperCase().slice(0, 5)}
                                   </Badge>
                                   <span className="text-xs text-slate-500">
                                     {doc.file_size ? (doc.file_size < 1024 * 1024 ? `${Math.max(1, Math.round(doc.file_size / 1024))} KB` : `${(doc.file_size / 1024 / 1024).toFixed(1)} MB`) : 'N/A'}
@@ -809,7 +809,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => handleView(doc.id, doc.filename)}
+                                onClick={() => handleView(doc.id, doc.original_filename || doc.filename)}
                                 className="h-8 w-8 p-0"
                                 title="Visualizza"
                               >
