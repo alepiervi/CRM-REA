@@ -1,0 +1,26 @@
+{
+  "summary": "Frontend test of CreateClienteModal conditional required fields (admin/admin123). All 9 scenarios passed. Vodafone + Mobile tipologia (I created TEST_MOBILE VODAFONE under Vodafone>Negozi, with TEST segmenti and offerta): ICCID shows a red * and the 'ICCID obbligatorio' hint (mobile-iccid-required-0). Submitting without ICCID shows the destructive toast 'Per i contratti Mobile Vodafone l'ICCID della scheda è obbligatorio per ogni SIM.' and sends no POST. With ICCID it saves, and the DB has mobile_items[0].iccid. Multi-SIM: with SIM#1 filled and SIM#2 empty, mobile-iccid-required-1 is shown and submit is blocked. Fastweb + ENERGIA FASTWEB in TLS / NEGOZI / PRESIDI: POD has the red * and hint (create-cliente-pod-required). Submit without POD gives the toast 'Per i contratti Energia Fastweb il Codice POD è obbligatorio.' and no POST (checked for TLS and NEGOZI; for PRESIDI only the hint was checked). With POD it saves, and the DB has codice_pod=IT001E12345678. Regression: Fastweb MOBILE FASTWEB shows the ICCID input with no hint and saves without ICCID. Ho Mobile still shows the hint and blocks submit with the Ho Mobile toast. AGN ENERGIA 'ENERGIA' shows the POD input with no required hint. Vodafone 'Telefonia Vodafone Negozi' has no Mobile section, so ICCID is not required (checked by code review; the form appears after the sotto-offerta is chosen).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/tests/explore_cascade.py"],
+  "action_items": [
+    "Optional: isEnergiaFastweb() also matches 'gas'/'luce'/'pod'/'solare'/'fotovoltaico'. So a Fastweb GAS tipologia would require Codice POD, but gas contracts use PDR. Consider excluding gas from isPodRequired.",
+    "Optional: small inconsistency for a Vodafone tipologia whose name contains both 'mobile' and 'telepass'. isIccidRequired() has no !isTelepass() check, but the submit check and the Mobile section do. No visible effect, because the section is hidden for Telepass.",
+    "Optional: the Vodafone rule needs ICCID on every SIM, while Ho Mobile needs it on at least one SIM. Check this difference is intended."
+  ],
+  "critical_code_review_comments": [
+    "CreateClienteModal.jsx is 2818 lines. Split it into section components (Energia/Mobile/Telefonia).",
+    "Many console.log debug calls inside the render helpers (isMobile, isEnergiaFastweb, isHoMobile, isTelepass) run on every render and flood the console.",
+    "The cascade <select> elements (sub agenzia / commessa / servizio / tipologia / segmento / offerta / sotto-offerta) and the submit button have no data-testid."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100%"},
+  "seed_data_creation": "Created temporarily and then deleted by id: tipologia TEST_MOBILE VODAFONE (619158d8-...), segmenti TEST_seg_priv_1/TEST_seg_bus_1, offerta TEST_off_mobvf_1, and clienti ed8d80c4 (VF mobile), 58f3e176 (FW energia), 43e1aa8c (FW mobile). Nothing created remains in the DB (any audit/log entries written as a side effect of creating clients were not checked).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Cascade selects inside [role=dialog] are native selects in this order: sub agenzia, commessa, servizio, tipologia, segmento, offerta, sotto-offerta. Sub-agenzia F2F has Vodafone/Fastweb/AGN ENERGIA; 'Presidio - Maximo' has HO Mobile. Vodafone has only 'Telefonia Vodafone Negozi' (its offerta 'Vodafone Etnico' has sotto-offerte). Negozi/PRESIDI servizi require tipologia abitazione. Offerte match on segmento_id, so new tipologie need segmenti and an offerta to reach the client form."
+}
