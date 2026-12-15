@@ -556,7 +556,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                               <div className="min-w-0 flex-1">
                                 <p className="text-sm font-medium text-slate-900 truncate">{file.name}</p>
                                 <p className="text-xs text-slate-500 mt-1">
-                                  {(file.size / 1024 / 1024).toFixed(2)} MB • {file.type || 'Documento'}
+                                  {file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1024 / 1024).toFixed(2)} MB`} • {file.type || 'Documento'}
                                 </p>
                                 
                                 {/* Progress Bar - Mobile Friendly */}
@@ -738,7 +738,9 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                 {doc.file_size ? (doc.file_size < 1024 * 1024 ? `${Math.max(1, Math.round(doc.file_size / 1024))} KB` : `${(doc.file_size / 1024 / 1024).toFixed(1)} MB`) : 'N/A'}
                               </td>
                               <td className="py-4 px-4">
-                                {doc.cloud_path || doc.aruba_drive_path ? (
+                                {doc.aruba_sync_pending ? (
+                                  <span className="text-xs text-amber-700" data-testid={`doc-storage-pending-${doc.id}`}>In attesa di copia su Aruba</span>
+                                ) : doc.cloud_path || doc.aruba_drive_path ? (
                                   <div className="flex items-center space-x-2">
                                     <div className="w-2 h-2 bg-green-500 rounded-full"></div>
                                     <span className="text-xs text-slate-600 max-w-xs truncate" title={doc.cloud_path || doc.aruba_drive_path}>
@@ -775,7 +777,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => handleDownload(doc.id, doc.filename)}
+                                    onClick={() => handleDownload(doc.id, doc.original_filename || doc.filename)}
                                     className="h-8 w-8 p-0"
                                     title="Scarica documento"
                                     data-testid={`client-doc-download-${doc.id}`}
@@ -839,7 +841,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => handleDownload(doc.id, doc.filename)}
+                                onClick={() => handleDownload(doc.id, doc.original_filename || doc.filename)}
                                 className="h-8 w-8 p-0"
                                 title="Scarica"
                               >
@@ -860,7 +862,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                           {/* File Details */}
                           <div className="space-y-2">
                             <div className="flex items-center space-x-2">
-                              {doc.aruba_drive_path ? (
+                              {doc.aruba_drive_path && !doc.aruba_sync_pending ? (
                                 <>
                                   <div className="w-2 h-2 bg-green-500 rounded-full flex-shrink-0"></div>
                                   <span className="text-xs text-slate-600 truncate">

@@ -150,7 +150,11 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
         filename = cloud_path or document.get("filename", "documento")
     client = NextcloudClient(base_url=config.get("url"), username=config.get("username"),
                              password=config.get("password"), folder_path=folder)
-    ok, content = await client.download_file(filename)
+    import asyncio
+    try:
+        ok, content = await asyncio.wait_for(client.download_file(filename), timeout=40)
+    except asyncio.TimeoutError:
+        ok, content = False, b""
     if not ok or not content:
         logger.error(f"[DOCS] download fallito doc={document_id} path=/{folder}/{filename} status={getattr(client, 'last_status', None)}")
         if getattr(client, "last_status", None) == 404:

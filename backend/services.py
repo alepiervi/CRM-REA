@@ -1733,7 +1733,7 @@ class NextcloudClient:
         logging.info(f"🌐 Nextcloud client initialized: {self.base_url}")
         logging.info(f"📁 Target folder: /{self.folder_path}/")
     
-    RETRY_DELAYS = (0, 2, 5)
+    RETRY_DELAYS = (0, 2)
 
     async def upload_file(self, file_content: bytes, filename: str) -> tuple[bool, str]:
         """Upload con retry/backoff: Aruba Drive a volte va in timeout."""
@@ -1836,7 +1836,7 @@ class NextcloudClient:
             (success: bool, path: str)
         """
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45, connect=8, sock_connect=8)) as session:
                 # Ensure folder exists
                 await self.ensure_folder_exists(session)
                 
@@ -1875,7 +1875,7 @@ class NextcloudClient:
             (success: bool, content: bytes)
         """
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45, connect=8, sock_connect=8)) as session:
                 file_url = self._url(filename)
                 
                 logging.info(f"📥 Downloading from: {file_url}")
@@ -1902,7 +1902,7 @@ class NextcloudClient:
             List of file info dicts
         """
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45, connect=8, sock_connect=8)) as session:
                 folder_url = self._url()
                 
                 # PROPFIND to list files
@@ -1943,7 +1943,7 @@ class NextcloudClient:
     async def delete_file(self, filename: str) -> bool:
         """Delete file from Nextcloud"""
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45, connect=8, sock_connect=8)) as session:
                 file_url = self._url(filename)
                 
                 async with session.delete(file_url, auth=self.auth, headers=self.headers) as resp:

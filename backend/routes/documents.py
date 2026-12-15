@@ -270,7 +270,8 @@ async def upload_document(
                 add_debug_log(f"📝 Structured filename: {structured_filename}")
                 
                 # Upload file via WebDAV
-                success, cloud_path = await nextcloud.upload_file(content, structured_filename)
+                # Tetto di 30s: oltre, il gateway taglierebbe la richiesta (60s) -> fallback GridFS
+                success, cloud_path = await asyncio.wait_for(nextcloud.upload_file(content, structured_filename), timeout=30)
                 
                 if success:
                     aruba_drive_path = cloud_path

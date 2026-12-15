@@ -7172,6 +7172,8 @@ async def get_client_documents(
         for doc in documents:
             if "_id" in doc:
                 doc["_id"] = str(doc["_id"])
+            if doc.get("gridfs_id") is not None:
+                doc["gridfs_id"] = str(doc["gridfs_id"])
             doc["client_name"] = f"{client.get('nome', '')} {client.get('cognome', '')}"
         
         return {
