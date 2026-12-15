@@ -1733,9 +1733,18 @@ class NextcloudClient:
         logging.info(f"🌐 Nextcloud client initialized: {self.base_url}")
         logging.info(f"📁 Target folder: /{self.folder_path}/")
     
+    def _url(self, filename: str = None):
+        """URL WebDAV con path codificato (spazi, accenti, #, ? nei nomi file)."""
+        from urllib.parse import quote
+        from yarl import URL
+        path = quote(self.folder_path, safe="/")
+        if filename is not None:
+            path += "/" + quote(filename, safe="")
+        return URL(f"{self.webdav_base}/{path}", encoded=True)
+
     async def ensure_folder_exists(self, session: aiohttp.ClientSession):
         """Create folder if doesn't exist"""
-        folder_url = f"{self.webdav_base}/{self.folder_path}"
+        folder_url = self._url()
         
         try:
             # Check if exists (PROPFIND)
@@ -1803,12 +1812,12 @@ class NextcloudClient:
             (success: bool, path: str)
         """
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
                 # Ensure folder exists
                 await self.ensure_folder_exists(session)
                 
                 # Upload file (PUT)
-                file_url = f"{self.webdav_base}/{self.folder_path}/{filename}"
+                file_url = self._url(filename)
                 
                 logging.info(f"📤 Uploading to: {file_url}")
                 
@@ -1842,8 +1851,8 @@ class NextcloudClient:
             (success: bool, content: bytes)
         """
         try:
-            async with aiohttp.ClientSession() as session:
-                file_url = f"{self.webdav_base}/{self.folder_path}/{filename}"
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+                file_url = self._url(filename)
                 
                 logging.info(f"📥 Downloading from: {file_url}")
                 
@@ -1868,8 +1877,8 @@ class NextcloudClient:
             List of file info dicts
         """
         try:
-            async with aiohttp.ClientSession() as session:
-                folder_url = f"{self.webdav_base}/{self.folder_path}"
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+                folder_url = self._url()
                 
                 # PROPFIND to list files
                 propfind_body = '''<?xml version="1.0"?>
@@ -1909,8 +1918,8 @@ class NextcloudClient:
     async def delete_file(self, filename: str) -> bool:
         """Delete file from Nextcloud"""
         try:
-            async with aiohttp.ClientSession() as session:
-                file_url = f"{self.webdav_base}/{self.folder_path}/{filename}"
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+                file_url = self._url(filename)
                 
                 async with session.delete(file_url, auth=self.auth, headers=self.headers) as resp:
                     if resp.status in [204, 404]:  # No Content or Not Found

@@ -307,6 +307,7 @@ async def upload_document(
             "created_by": uploaded_by,
             "created_at": datetime.now(timezone.utc),
             "storage_type": storage_type,
+            "aruba_commessa_id": commessa.get("id") if commessa and (commessa.get("aruba_drive_config") or {}).get("enabled") else None,
             "nextcloud_config_used": bool(aruba_config)  # Track if Nextcloud was used
         }
         

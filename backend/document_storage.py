@@ -1,0 +1,95 @@
+"""Lettura documenti da Aruba Drive (Nextcloud): permessi, configurazione e risposta HTTP condivisi."""
+import logging
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import HTTPException
+from fastapi.responses import Response, FileResponse
+
+from database import db
+from models import User, UserRole
+from services import NextcloudClient
+
+logger = logging.getLogger(__name__)
+
+
+def content_disposition(kind: str, filename: str) -> str:
+    """Header sicuro anche con accenti/spazi (RFC 5987)."""
+    name = filename or "documento"
+    ascii_name = name.encode("ascii", "ignore").decode() or "documento"
+    ascii_name = ascii_name.replace('"', "").replace("\\", "")
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
+
+
+async def _load_entity(document: dict):
+    coll = db.clienti if document.get("entity_type") == "clienti" else db.leads
+    return await coll.find_one({"id": document.get("entity_id")}, {"_id": 0})
+
+
+def _user_can_access(user: User, document: dict, entity: dict) -> bool:
+    if user.role == UserRole.ADMIN:
+        return True
+    if document.get("created_by") in (user.id, user.username):
+        return True
+    if not entity:
+        return False
+    if user.id in (entity.get("assigned_to"), entity.get("created_by"), entity.get("assigned_agent_id")):
+        return True
+    commesse = user.commesse_autorizzate or []
+    if commesse and entity.get("commessa_id") not in commesse:
+        return False
+    if user.role in (UserRole.RESPONSABILE_COMMESSA, UserRole.BACKOFFICE_COMMESSA):
+        return bool(commesse)
+    sub_ids = set(filter(None, [user.sub_agenzia_id, *(user.sub_agenzie_autorizzate or [])]))
+    unit_ids = set(filter(None, [user.unit_id, *(getattr(user, "unit_autorizzate", None) or [])]))
+    return bool((entity.get("sub_agenzia_id") and entity.get("sub_agenzia_id") in sub_ids)
+                or (entity.get("unit_id") and entity.get("unit_id") in unit_ids))
+
+
+async def _aruba_config(document: dict, entity: dict):
+    """Config usata all'upload (salvata sul documento), poi commessa del cliente, poi config globale."""
+    for cid in (document.get("aruba_commessa_id"), (entity or {}).get("commessa_id")):
+        if cid:
+            c = await db.commesse.find_one({"id": cid}, {"_id": 0, "nome": 1, "aruba_drive_config": 1})
+            if c and (c.get("aruba_drive_config") or {}).get("enabled"):
+                return c["aruba_drive_config"], c.get("nome")
+    g = await db.settings.find_one({"key": "aruba_drive_global"}, {"_id": 0})
+    if g and (g.get("value") or {}).get("enabled"):
+        return g["value"], None
+    return None, None
+
+
+async def serve_document(document_id: str, user: User, inline: bool) -> Response:
+    document = await db.documents.find_one({"id": document_id}, {"_id": 0})
+    if not document:
+        raise HTTPException(status_code=404, detail="Documento non trovato")
+    entity = await _load_entity(document)
+    if not _user_can_access(user, document, entity):
+        raise HTTPException(status_code=403, detail="Non autorizzato ad aprire questo documento")
+
+    kind = "inline" if inline else "attachment"
+    display_name = document.get("filename") or document.get("original_filename") or "documento"
+    media_type = document.get("file_type") or "application/octet-stream"
+
+    if document.get("storage_type", "local") != "nextcloud":
+        for p in (document.get("local_path"), document.get("file_path")):
+            if p and Path(p).exists():
+                return FileResponse(path=p, media_type=media_type, headers={"Content-Disposition": content_disposition(kind, display_name)})
+        raise HTTPException(status_code=404, detail=f"File fisico non trovato per il documento {display_name}.")
+
+    config, commessa_nome = await _aruba_config(document, entity)
+    if not config:
+        raise HTTPException(status_code=503, detail="Aruba Drive non configurato: impossibile recuperare il documento")
+    cloud_path = (document.get("cloud_path") or document.get("aruba_drive_path") or "").strip("/")
+    if "/" in cloud_path:
+        folder, filename = cloud_path.rsplit("/", 1)
+    else:
+        folder = (config.get("root_folder_path") or commessa_nome or "Documenti").strip("/")
+        filename = cloud_path or document.get("filename", "documento")
+    client = NextcloudClient(base_url=config.get("url"), username=config.get("username"),
+                             password=config.get("password"), folder_path=folder)
+    ok, content = await client.download_file(filename)
+    if not ok or not content:
+        logger.error(f"[DOCS] download fallito doc={document_id} path=/{folder}/{filename}")
+        raise HTTPException(status_code=404, detail="File non trovato su Aruba Drive")
+    return Response(content=content, media_type=media_type, headers={"Content-Disposition": content_disposition(kind, display_name)})
