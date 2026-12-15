@@ -653,6 +653,13 @@ const CreateClienteModal = ({ isOpen, onClose, onSubmit, commesse, subAgenzie, s
     return nome.includes('presid') || nome.includes('negoz') || nome.includes('store');
   };
 
+  const isCommessaNamed = (name) => {
+    const commessa = (cascadeCommesse || []).find(c => c?.id === selectedData.commessa_id);
+    return (commessa?.nome || '').toLowerCase().includes(name);
+  };
+  const isIccidRequired = () => isHoMobile() || (isCommessaNamed('vodafone') && isMobile());
+  const isPodRequired = () => isCommessaNamed('fastweb') && isEnergiaFastweb() && !isTelepass();
+
   // NEW: rilevamento commessa SKY + servizi attivi sull'offerta selezionata
   const isSkyCommessa = () => {
     const commessaId = selectedData.commessa_id;
@@ -1335,7 +1342,23 @@ const CreateClienteModal = ({ isOpen, onClose, onSubmit, commesse, subAgenzie, s
       return;
     }
 
-    // POD non è più obbligatorio per Energia (richiesta utente)
+    if (isCommessaNamed('vodafone') && isMobile() && !isTelepass() && mobileItems.some(item => !item.iccid || item.iccid.trim() === '')) {
+      toast({
+        title: "Campo obbligatorio",
+        description: "Per i contratti Mobile Vodafone l'ICCID della scheda è obbligatorio per ogni SIM.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    if (isPodRequired() && (!formData.codice_pod || formData.codice_pod.trim() === '')) {
+      toast({
+        title: "Campo obbligatorio",
+        description: "Per i contratti Energia Fastweb il Codice POD è obbligatorio.",
+        variant: "destructive"
+      });
+      return;
+    }
     
     // Validazione campi personalizzati obbligatori
     const missingCustomFields = validateRequiredCustomFields(customFields, customFieldValues);
@@ -2442,12 +2465,17 @@ const CreateClienteModal = ({ isOpen, onClose, onSubmit, commesse, subAgenzie, s
               {/* POD */}
               <div>
                 <div>
-                  <Label htmlFor="codice_pod">Codice POD</Label>
+                  <Label htmlFor="codice_pod">Codice POD {isPodRequired() && <span className="text-red-500">*</span>}</Label>
                   <Input
                     id="codice_pod"
+                    data-testid="create-cliente-pod-input"
                     value={formData.codice_pod}
                     onChange={(e) => setFormData({...formData, codice_pod: e.target.value})}
+                    className={isPodRequired() && !formData.codice_pod ? "border-red-300" : ""}
                   />
+                  {isPodRequired() && !formData.codice_pod && (
+                    <p className="text-xs text-red-500 mt-1" data-testid="create-cliente-pod-required">Codice POD obbligatorio</p>
+                  )}
                 </div>
               </div>
 
@@ -2550,15 +2578,16 @@ const CreateClienteModal = ({ isOpen, onClose, onSubmit, commesse, subAgenzie, s
                         />
                       </div>
                       <div>
-                        <Label>ICCID {isHoMobile() && <span className="text-red-500">*</span>}</Label>
+                        <Label>ICCID {isIccidRequired() && <span className="text-red-500">*</span>}</Label>
                         <Input
                           value={item.iccid}
                           onChange={(e) => updateMobileItem(index, 'iccid', e.target.value)}
                           placeholder="Codice ICCID"
-                          className={isHoMobile() && !item.iccid ? "border-red-300" : ""}
+                          className={isIccidRequired() && !item.iccid ? "border-red-300" : ""}
+                          data-testid={`mobile-iccid-input-${index}`}
                         />
-                        {isHoMobile() && !item.iccid && (
-                          <p className="text-xs text-red-500 mt-1">ICCID obbligatorio per Ho Mobile</p>
+                        {isIccidRequired() && !item.iccid && (
+                          <p className="text-xs text-red-500 mt-1" data-testid={`mobile-iccid-required-${index}`}>ICCID obbligatorio</p>
                         )}
                       </div>
                       <div>
