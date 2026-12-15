@@ -108,8 +108,7 @@ async def sync_pending_documents() -> int:
     async for doc in db.documents.find({"aruba_sync_pending": True}, {"_id": 0}).limit(50):
         result = await _sync_one(doc)
         if result is False:
-            logger.warning("[DOCS SYNC] Aruba ancora non raggiungibile, riprovo più tardi")
-            break
+            logger.warning(f"[DOCS SYNC] Aruba non raggiungibile per {doc['id']}, riprovo più tardi")
         if result:
             synced += 1
     if synced:
@@ -144,14 +143,16 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
 
     if inline and document.get("storage_type") == "gridfs":
         # Visualizza mostra solo il file presente su Aruba Drive: se non c'è ancora, provo a copiarlo ora
-        if not (document.get("aruba_sync_pending") and document.get("gridfs_id") and await _sync_one(document)):
+        if not (document.get("aruba_sync_pending") and document.get("gridfs_id")):
+            raise HTTPException(status_code=409, detail="Il file non è presente su Aruba Drive: usa Scarica per aprirlo")
+        if not await _sync_one(document):
             raise HTTPException(status_code=409, detail="Il file non è ancora presente su Aruba Drive: riprova tra qualche minuto")
         document = await db.documents.find_one({"id": document_id}, {"_id": 0})
 
     if document.get("storage_type") == "gridfs" and document.get("gridfs_id"):
         content = await read_gridfs(document["gridfs_id"])
         return Response(content=content, media_type=media_type, headers={
-        "Content-Disposition": content_disposition(kind, display_name), "X-Aruba-Path": quote(f"/{folder}/{filename}")})
+            "Content-Disposition": content_disposition(kind, display_name)})
 
     if document.get("storage_type", "local") != "nextcloud":
         for p in (document.get("local_path"), document.get("file_path")):

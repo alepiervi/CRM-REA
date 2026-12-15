@@ -7309,9 +7309,8 @@ async def upload_multiple_documents(
                 unique_filename = f"{uuid.uuid4()}{file_extension}"
                 
                 # Save file to GridFS (persistent, multi-pod safe) instead of pod-local disk
-                from motor.motor_asyncio import AsyncIOMotorGridFSBucket
-                _bucket = AsyncIOMotorGridFSBucket(db)
-                _grid_id = await _bucket.upload_from_stream(unique_filename, content)
+                from document_storage import save_gridfs
+                _grid_id = await save_gridfs(content, unique_filename, {"entity_id": entity_id})
                 
                 # Save document metadata
                 document_data = {
@@ -7319,7 +7318,10 @@ async def upload_multiple_documents(
                     "entity_type": entity_type,
                     "entity_id": entity_id,
                     "filename": file.filename,
-                    "gridfs_id": str(_grid_id),
+                    "gridfs_id": _grid_id,
+                    "storage_type": "gridfs",
+                    "aruba_sync_pending": True,
+                    "aruba_filename": unique_filename,
                     "file_path": None,
                     "file_size": len(content),
                     "file_type": file.content_type,

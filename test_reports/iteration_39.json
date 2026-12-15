@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the Aruba-only Visualizza flow. Backend: 11/11 pass after 1 fix (6 new tests plus 5 regression tests from iteration 38). /view for an Aruba doc returns the Aruba bytes with inline disposition and X-Aruba-Path=/FASTWEB/<file>, and CORS exposes X-Aruba-Path. A gridfs doc without the pending flag gets 409. A pending gridfs doc whose Aruba is unreachable (TEST_ commessa with a bad URL) gets 409 and the doc stays unchanged. A pending gridfs doc with real Aruba config is uploaded during the /view call, the record becomes nextcloud with gridfs_id unset, and the Aruba bytes are returned. POST /documents/sync-pending syncs through _sync_one ({synced:1,pending:0}). Found and fixed a regression: /download of a gridfs fallback doc returned 500 (UnboundLocalError 'folder'). Frontend (admin, Fastweb client RETEST Sky1785762696, Documents modal): View on png/pdf/txt opens a new tab with the dark 'Aruba Drive' bar, the Aruba path, an img (png) or iframe (pdf/txt), a 'Scarica' link and title '<file> - Aruba Drive'. docx is downloaded and no tab is left open. Gridfs doc shows the 409 toast 'Il file non è ancora presente su Aruba Drive'.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/documents/{id}/download (storage_type=gridfs)", "issue": "Returned 500: the gridfs branch of serve_document used X-Aruba-Path with undefined folder/filename (copy-paste). FIXED by testing agent: removed that header from the gridfs response.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/documents/{id}/view (gridfs, aruba_sync_pending=False)", "issue": "The 409 message says 'riprova tra qualche minuto', but this doc will never be synced (no pending flag), so retrying will never work."},
+      {"endpoint": "sync_pending_documents", "issue": "Stops the whole batch at the first doc whose Aruba is unreachable (break on False). Docs belong to different commesse with different configs, so one bad commessa config blocks syncing for all the others."},
+      {"endpoint": "POST /api/documents/upload/multiple", "issue": "Existing issue: saves to the default GridFS bucket 'fs' with a string gridfs_id and no storage_type. serve_document treats these as 'local' and returns 404, so multiple-upload docs can't be viewed or downloaded."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "ClientDocumentsModal", "issues": ["A gridfs doc without the pending flag is labelled 'Solo locale', which contradicts the Aruba-only View (it can't be viewed at all)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_document_view_aruba_only.py", "/app/backend/tests/test_document_view_mime.py", "/app/test_reports/pytest/it39.xml"],
+  "action_items": [
+    "Check the fix in document_storage.py serve_document gridfs branch (X-Aruba-Path header removed)",
+    "Optional: in sync_pending_documents, skip only the failing commessa instead of breaking the whole batch",
+    "Optional: change the 409 text for non-pending gridfs docs; align upload/multiple with the documents_fallback bucket and storage_type"
+  ],
+  "critical_code_review_comments": [
+    "serve_document gridfs branch referenced undefined variables (fixed)",
+    "viewDocument.js does not revoke the blob URL for viewable files (needed by the tab, minor leak)"
+  ],
+  "updated_files": ["/app/backend/document_storage.py", "/app/backend/tests/test_document_view_aruba_only.py"],
+  "success_rate": {"backend": "100% after fix (10/11 before)", "frontend": "100%"},
+  "seed_data_creation": "TEST_it39_* documents, one TEST_ commessa and GridFS files were created and deleted by id. The files that the sync tests uploaded to Aruba FASTWEB/ stay on Aruba, because the app's DELETE keeps Aruba files.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with export REACT_APP_BACKEND_URL and -p no:xdist. Client 547ba636-3d47-49b3-8803-8547053099a2 (Fastweb, Aruba enabled, root FASTWEB). Gridfs docs are simulated by inserting into the documents_fallback bucket plus a document record. The 'Clienti' sidebar button and the search box lead to the cliente-documents-btn-<id> button."
+}
