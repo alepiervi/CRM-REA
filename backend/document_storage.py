@@ -1,6 +1,7 @@
 """Lettura documenti da Aruba Drive (Nextcloud): permessi, configurazione e risposta HTTP condivisi."""
 import logging
 from pathlib import Path
+from typing import Optional
 from urllib.parse import quote
 
 from fastapi import HTTPException
@@ -73,35 +74,44 @@ async def read_gridfs(file_id) -> bytes:
     return await stream.read()
 
 
+async def _sync_one(doc: dict) -> Optional[bool]:
+    """Copia un documento GridFS su Aruba. None = impossibile (config/lettura), False = Aruba giù."""
+    entity = await _load_entity(doc)
+    config, commessa_nome = await _aruba_config(doc, entity)
+    if not config:
+        return None
+    folder = doc.get("aruba_folder") or (config.get("root_folder_path") or commessa_nome or "Documenti").strip("/")
+    filename = doc.get("aruba_filename") or doc.get("filename")
+    try:
+        content = await read_gridfs(doc["gridfs_id"])
+    except Exception as e:
+        logger.error(f"[DOCS SYNC] GridFS read fallita {doc['id']}: {e}")
+        return None
+    client = NextcloudClient(base_url=config.get("url"), username=config.get("username"),
+                             password=config.get("password"), folder_path=folder)
+    ok, path = await client.upload_file(content, filename)
+    if not ok:
+        return False
+    await db.documents.update_one({"id": doc["id"]}, {"$set": {
+        "storage_type": "nextcloud", "cloud_path": path, "aruba_drive_path": path, "aruba_sync_pending": False},
+        "$unset": {"gridfs_id": ""}})
+    try:
+        await _bucket().delete(doc["gridfs_id"])
+    except Exception:
+        pass
+    return True
+
+
 async def sync_pending_documents() -> int:
     """Copia su Aruba i documenti salvati su GridFS durante un'interruzione di Aruba Drive."""
     synced = 0
     async for doc in db.documents.find({"aruba_sync_pending": True}, {"_id": 0}).limit(50):
-        entity = await _load_entity(doc)
-        config, commessa_nome = await _aruba_config(doc, entity)
-        if not config:
-            continue
-        folder = doc.get("aruba_folder") or (config.get("root_folder_path") or commessa_nome or "Documenti").strip("/")
-        filename = doc.get("aruba_filename") or doc.get("filename")
-        try:
-            content = await read_gridfs(doc["gridfs_id"])
-        except Exception as e:
-            logger.error(f"[DOCS SYNC] GridFS read fallita {doc['id']}: {e}")
-            continue
-        client = NextcloudClient(base_url=config.get("url"), username=config.get("username"),
-                                 password=config.get("password"), folder_path=folder)
-        ok, path = await client.upload_file(content, filename)
-        if not ok:
+        result = await _sync_one(doc)
+        if result is False:
             logger.warning("[DOCS SYNC] Aruba ancora non raggiungibile, riprovo più tardi")
             break
-        await db.documents.update_one({"id": doc["id"]}, {"$set": {
-            "storage_type": "nextcloud", "cloud_path": path, "aruba_drive_path": path, "aruba_sync_pending": False},
-            "$unset": {"gridfs_id": ""}})
-        try:
-            await _bucket().delete(doc["gridfs_id"])
-        except Exception:
-            pass
-        synced += 1
+        if result:
+            synced += 1
     if synced:
         logger.info(f"[DOCS SYNC] {synced} documenti copiati su Aruba Drive")
     return synced
@@ -132,9 +142,16 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
         import mimetypes
         media_type = mimetypes.guess_type(display_name)[0] or media_type
 
+    if inline and document.get("storage_type") == "gridfs":
+        # Visualizza mostra solo il file presente su Aruba Drive: se non c'è ancora, provo a copiarlo ora
+        if not (document.get("aruba_sync_pending") and document.get("gridfs_id") and await _sync_one(document)):
+            raise HTTPException(status_code=409, detail="Il file non è ancora presente su Aruba Drive: riprova tra qualche minuto")
+        document = await db.documents.find_one({"id": document_id}, {"_id": 0})
+
     if document.get("storage_type") == "gridfs" and document.get("gridfs_id"):
         content = await read_gridfs(document["gridfs_id"])
-        return Response(content=content, media_type=media_type, headers={"Content-Disposition": content_disposition(kind, display_name)})
+        return Response(content=content, media_type=media_type, headers={
+        "Content-Disposition": content_disposition(kind, display_name), "X-Aruba-Path": quote(f"/{folder}/{filename}")})
 
     if document.get("storage_type", "local") != "nextcloud":
         for p in (document.get("local_path"), document.get("file_path")):
@@ -163,4 +180,5 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
         if getattr(client, "last_status", None) == 404:
             raise HTTPException(status_code=404, detail="File non trovato su Aruba Drive")
         raise HTTPException(status_code=503, detail="Aruba Drive momentaneamente non raggiungibile: il documento è salvato, riprova tra qualche istante")
-    return Response(content=content, media_type=media_type, headers={"Content-Disposition": content_disposition(kind, display_name)})
+    return Response(content=content, media_type=media_type, headers={
+        "Content-Disposition": content_disposition(kind, display_name), "X-Aruba-Path": quote(f"/{folder}/{filename}")})
