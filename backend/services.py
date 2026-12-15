@@ -1733,6 +1733,30 @@ class NextcloudClient:
         logging.info(f"🌐 Nextcloud client initialized: {self.base_url}")
         logging.info(f"📁 Target folder: /{self.folder_path}/")
     
+    RETRY_DELAYS = (0, 2, 5)
+
+    async def upload_file(self, file_content: bytes, filename: str) -> tuple[bool, str]:
+        """Upload con retry/backoff: Aruba Drive a volte va in timeout."""
+        for attempt, delay in enumerate(self.RETRY_DELAYS, 1):
+            if delay:
+                await asyncio.sleep(delay)
+            ok, path = await self._upload_once(file_content, filename)
+            if ok:
+                return ok, path
+            logging.warning(f"⚠️ Aruba upload tentativo {attempt} fallito: {filename}")
+        return False, ""
+
+    async def download_file(self, filename: str) -> tuple[bool, bytes]:
+        """Download con retry; last_status=404 indica file davvero assente, altrimenti Aruba irraggiungibile."""
+        for delay in self.RETRY_DELAYS:
+            if delay:
+                await asyncio.sleep(delay)
+            self.last_status = None
+            ok, content = await self._download_once(filename)
+            if ok or self.last_status == 404:
+                return ok, content
+        return False, b""
+
     def _url(self, filename: str = None):
         """URL WebDAV con path codificato (spazi, accenti, #, ? nei nomi file)."""
         from urllib.parse import quote
@@ -1804,7 +1828,7 @@ class NextcloudClient:
         logging.info(f"📝 Built filename: {filename}")
         return filename
     
-    async def upload_file(self, file_content: bytes, filename: str) -> tuple[bool, str]:
+    async def _upload_once(self, file_content: bytes, filename: str) -> tuple[bool, str]:
         """
         Upload file to Nextcloud via WebDAV
         
@@ -1812,7 +1836,7 @@ class NextcloudClient:
             (success: bool, path: str)
         """
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
                 # Ensure folder exists
                 await self.ensure_folder_exists(session)
                 
@@ -1843,7 +1867,7 @@ class NextcloudClient:
             logging.error(f"❌ Upload exception: {e}")
             return False, ""
     
-    async def download_file(self, filename: str) -> tuple[bool, bytes]:
+    async def _download_once(self, filename: str) -> tuple[bool, bytes]:
         """
         Download file from Nextcloud
         
@@ -1851,7 +1875,7 @@ class NextcloudClient:
             (success: bool, content: bytes)
         """
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
                 file_url = self._url(filename)
                 
                 logging.info(f"📥 Downloading from: {file_url}")
@@ -1862,6 +1886,7 @@ class NextcloudClient:
                         logging.info(f"✅ Download successful: {len(content)} bytes")
                         return True, content
                     else:
+                        self.last_status = resp.status
                         logging.error(f"❌ Download failed: {resp.status}")
                         return False, b""
                         
@@ -1877,7 +1902,7 @@ class NextcloudClient:
             List of file info dicts
         """
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
                 folder_url = self._url()
                 
                 # PROPFIND to list files
@@ -1918,7 +1943,7 @@ class NextcloudClient:
     async def delete_file(self, filename: str) -> bool:
         """Delete file from Nextcloud"""
         try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120, connect=15)) as session:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60, connect=10, sock_connect=10)) as session:
                 file_url = self._url(filename)
                 
                 async with session.delete(file_url, auth=self.auth, headers=self.headers) as resp:

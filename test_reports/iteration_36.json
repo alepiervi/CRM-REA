@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the Aruba Drive client-documents fix against the real Aruba Drive, through the backend API and the UI. Backend: 13/14 pass in the new test_client_documents_aruba.py. Upload works with tricky names (spaces, accents, #, ’, parentheses). The list shows the docs with aruba_commessa_id=Fastweb and cloud_path under /FASTWEB/. All 3 download/view endpoints return 200 with the exact bytes and a filename*=UTF-8'' Content-Disposition (inline/attachment correct). Fallback works: a document attached to a client whose commessa has no Aruba config still downloads when aruba_commessa_id is saved on it. With only cloud_path and no config, it returns 503 (expected, since no credentials are known). RBAC: bo_segn_test (Fastweb) can view/download Fastweb docs and gets 403 on a doc of another commessa. segnalatore_test and visualizzatore_test get 403. Unknown id gives 404 and no token gives 401/403. Segnalazioni upload/download regression passes with an accented name. One failure: Segnalazioni download returns 500 when the file name has a non-latin1 character (’), the same Content-Disposition bug that was fixed for clients but not in routes/segnalazioni.py. UI (admin, 1920px): in ClientDocumentsModal, 2 files with tricky names uploaded ('Upload Completato' toast) and showed in the list. Download gave the correct file and success toast. View opened a blob tab with the correct content. Documents.jsx is not imported or routed anywhere, so it cannot be reached in the UI; its endpoints (/documents/{id}/download and /view) were covered over the API.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/segnalazioni/{sid}/documents/{doc_id}/download", "issue": "Returns 500 (UnicodeEncodeError latin-1) when original_filename has a non-latin1 character such as ’ or emoji. The header is built as f'attachment; filename=\"{original_filename}\"'. Fix: use document_storage.content_disposition('attachment', doc['original_filename'])."},
+      {"endpoint": "DELETE /api/documents/{id}", "issue": "Has no authorization check (TODO in code): any user allowed into the CRM can remove any document's metadata. Its audit log uses document['cliente_id'], which is never set (the field is entity_id), so DOCUMENT_DELETED is never logged."},
+      {"endpoint": "GET /api/documents/client/{id}", "issue": "Has no per-client authorization (TODO). Any user with access to the CRM section can list another client's documents, while view/download now enforce _user_can_access. The list should apply the same rule."},
+      {"endpoint": "POST /api/documents/upload", "issue": "The Aruba file name repeats the client prefix (e.g. /FASTWEB/RETEST_Sky..._RETEST_Sky..._3339998888_x.txt) because unique_filename already has nome_cognome_tel and NextcloudClient.build_filename adds nome/cognome again. Cosmetic only. created_by comes from the client-supplied form field uploaded_by, not current_user, so the creator check in _user_can_access can be spoofed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Upload error toast", "issue": "When every file fails, the summary toast shows error.message ('Request failed with status code 503') instead of error.response.data.detail. The detail is shown only in the per-file progress row.", "affected_selectors": ["[data-testid='client-docs-upload-btn']"]}
+    ],
+    "design_issues": [
+      {"screen": "ClientDocumentsModal (desktop 1920x1080)", "issues": ["The modal content overflows on the right: the Azioni column and the refresh button in the 'Documenti Cliente' header are clipped. The user must scroll horizontally to reach view/download/delete.", "Small files show '0.0 MB'; use KB for files under 1 MB.", "The list shows the sanitized filename ('#', ’ and parentheses removed) instead of original_filename, so users may not recognise their file."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_client_documents_aruba.py", "/app/test_reports/pytest/pytest_client_docs_aruba.xml"],
+  "action_items": [
+    "routes/segnalazioni.py download_segnalazione_document: use content_disposition() (RFC5987) to fix the 500 on non-latin1 file names",
+    "Add an authorization check (same as _user_can_access) to DELETE /api/documents/{id} and GET /api/documents/client/{id}; fix the delete log to use entity_id",
+    "Fix the horizontal overflow of ClientDocumentsModal on desktop so the action buttons are visible",
+    "Optional: show original_filename in the list, use KB for small sizes, show the server detail in the upload error toast, set created_by from current_user, stop the duplicate client prefix in the Aruba file name"
+  ],
+  "critical_code_review_comments": [
+    "document_storage._user_can_access: for non-BO roles with an empty commesse_autorizzate, the commessa check is skipped and access comes from sub_agenzia/unit only. This is acceptable, but note that area_manager users with commesse set and no sub_agenzia/unit still get 403.",
+    "Documents.jsx is dead code (not imported or routed); remove it or wire it.",
+    "Content-Disposition fallback: ascii_name drops non-ascii characters (e.g. 'Contratto firmato  1.txt'); this is fine because filename* is present."
+  ],
+  "updated_files": ["/app/backend/tests/test_client_documents_aruba.py", "/app/frontend/src/pages/clienti/ClientDocumentsModal.jsx (added data-testids only: client-docs-file-input, client-docs-upload-btn, client-doc-view/download/delete-{id})"],
+  "success_rate": {"backend": "93% (13/14)", "frontend": "100% of tested flows (upload, list, view, download)"},
+  "seed_data_creation": "Temporary only. DB doc records created by tests and the UI (4 client docs, 2 simulated records, 1 TEST_Doc segnalazione) were removed by id. The tiny TEST_* files stay on the real Aruba Drive under /FASTWEB and /FASTWEB/Segnalazioni because there is no delete endpoint. No seed or user data was changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: REACT_APP_BACKEND_URL=... pytest tests/test_client_documents_aruba.py -p no:xdist -s (module-level state). Test client: 547ba636-... (Fastweb, Aruba folder FASTWEB). Client of a commessa without Aruba: 56981108-f991-4114-8aed-447f3c10ea08. No global aruba_drive_global setting exists. The UI Documenti button is [data-testid=cliente-documents-btn-{id}]. Uploads hit the real Aruba Drive, so keep them tiny."
+}

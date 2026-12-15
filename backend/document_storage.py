@@ -59,6 +59,64 @@ async def _aruba_config(document: dict, entity: dict):
     return None, None
 
 
+def _bucket():
+    from motor.motor_asyncio import AsyncIOMotorGridFSBucket
+    return AsyncIOMotorGridFSBucket(db, bucket_name="documents_fallback")
+
+
+async def save_gridfs(content: bytes, filename: str, metadata: dict):
+    return await _bucket().upload_from_stream(filename, content, metadata=metadata)
+
+
+async def read_gridfs(file_id) -> bytes:
+    stream = await _bucket().open_download_stream(file_id)
+    return await stream.read()
+
+
+async def sync_pending_documents() -> int:
+    """Copia su Aruba i documenti salvati su GridFS durante un'interruzione di Aruba Drive."""
+    synced = 0
+    async for doc in db.documents.find({"aruba_sync_pending": True}, {"_id": 0}).limit(50):
+        entity = await _load_entity(doc)
+        config, commessa_nome = await _aruba_config(doc, entity)
+        if not config:
+            continue
+        folder = doc.get("aruba_folder") or (config.get("root_folder_path") or commessa_nome or "Documenti").strip("/")
+        filename = doc.get("aruba_filename") or doc.get("filename")
+        try:
+            content = await read_gridfs(doc["gridfs_id"])
+        except Exception as e:
+            logger.error(f"[DOCS SYNC] GridFS read fallita {doc['id']}: {e}")
+            continue
+        client = NextcloudClient(base_url=config.get("url"), username=config.get("username"),
+                                 password=config.get("password"), folder_path=folder)
+        ok, path = await client.upload_file(content, filename)
+        if not ok:
+            logger.warning("[DOCS SYNC] Aruba ancora non raggiungibile, riprovo più tardi")
+            break
+        await db.documents.update_one({"id": doc["id"]}, {"$set": {
+            "storage_type": "nextcloud", "cloud_path": path, "aruba_drive_path": path, "aruba_sync_pending": False},
+            "$unset": {"gridfs_id": ""}})
+        try:
+            await _bucket().delete(doc["gridfs_id"])
+        except Exception:
+            pass
+        synced += 1
+    if synced:
+        logger.info(f"[DOCS SYNC] {synced} documenti copiati su Aruba Drive")
+    return synced
+
+
+async def sync_pending_loop(interval_seconds: int = 300):
+    import asyncio
+    while True:
+        try:
+            await sync_pending_documents()
+        except Exception as e:
+            logger.error(f"[DOCS SYNC] errore: {e}")
+        await asyncio.sleep(interval_seconds)
+
+
 async def serve_document(document_id: str, user: User, inline: bool) -> Response:
     document = await db.documents.find_one({"id": document_id}, {"_id": 0})
     if not document:
@@ -70,6 +128,10 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
     kind = "inline" if inline else "attachment"
     display_name = document.get("filename") or document.get("original_filename") or "documento"
     media_type = document.get("file_type") or "application/octet-stream"
+
+    if document.get("storage_type") == "gridfs" and document.get("gridfs_id"):
+        content = await read_gridfs(document["gridfs_id"])
+        return Response(content=content, media_type=media_type, headers={"Content-Disposition": content_disposition(kind, display_name)})
 
     if document.get("storage_type", "local") != "nextcloud":
         for p in (document.get("local_path"), document.get("file_path")):
@@ -90,6 +152,8 @@ async def serve_document(document_id: str, user: User, inline: bool) -> Response
                              password=config.get("password"), folder_path=folder)
     ok, content = await client.download_file(filename)
     if not ok or not content:
-        logger.error(f"[DOCS] download fallito doc={document_id} path=/{folder}/{filename}")
-        raise HTTPException(status_code=404, detail="File non trovato su Aruba Drive")
+        logger.error(f"[DOCS] download fallito doc={document_id} path=/{folder}/{filename} status={getattr(client, 'last_status', None)}")
+        if getattr(client, "last_status", None) == 404:
+            raise HTTPException(status_code=404, detail="File non trovato su Aruba Drive")
+        raise HTTPException(status_code=503, detail="Aruba Drive momentaneamente non raggiungibile: il documento è salvato, riprova tra qualche istante")
     return Response(content=content, media_type=media_type, headers={"Content-Disposition": content_disposition(kind, display_name)})

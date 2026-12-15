@@ -59,6 +59,17 @@ async def get_upload_debug():
     """Get debug information about last upload attempt - NO AUTH for debugging"""
     return last_upload_debug
 
+@router.post("/documents/sync-pending")
+async def sync_pending_now(current_user: User = Depends(get_current_user)):
+    """Admin: copia subito su Aruba i documenti rimasti in attesa (Aruba non raggiungibile al caricamento)."""
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo Admin")
+    from document_storage import sync_pending_documents
+    synced = await sync_pending_documents()
+    pending = await db.documents.count_documents({"aruba_sync_pending": True})
+    return {"synced": synced, "pending": pending}
+
+
 @router.post("/documents/upload")
 async def upload_document(
     entity_type: str = Form(...),  # Cambiato da document_type per compatibilità frontend
@@ -212,6 +223,8 @@ async def upload_document(
         
         # Try Nextcloud upload if configured
         upload_success = False
+        folder_name = (aruba_config.get("root_folder_path") or (commessa or {}).get("nome") or "Documenti").strip("/")
+        structured_filename = unique_filename
         if aruba_config and aruba_config.get('enabled'):
             add_debug_log(f"✅ Nextcloud config found: enabled={aruba_config.get('enabled')}")
             last_upload_debug["aruba_attempted"] = True
@@ -248,7 +261,11 @@ async def upload_document(
                 )
                 
                 # Build structured filename with client info
-                structured_filename = nextcloud.build_filename(entity, unique_filename)
+                if doc_type == DocumentType.CLIENTE:
+                    # build_filename aggiunge già ordine/telefono/nome/cognome: evita prefisso duplicato
+                    structured_filename = nextcloud.build_filename(entity, f"{clean_original or 'documento'}{file_extension}")
+                else:
+                    structured_filename = unique_filename
                 
                 add_debug_log(f"📝 Structured filename: {structured_filename}")
                 
@@ -269,23 +286,16 @@ async def upload_document(
                 import traceback
                 add_debug_log(f"🔍 Full traceback: {traceback.format_exc()}")
                 last_upload_debug["error"] = f"{type(nextcloud_exception).__name__}: {str(nextcloud_exception)}"
-                # NUOVO: Se Aruba è configurato ma fallisce, restituisci errore invece di fallback locale
-                raise HTTPException(
-                    status_code=503, 
-                    detail=f"Errore di connessione al server Aruba Drive. Il documento NON è stato salvato. Dettaglio: {str(nextcloud_exception)}"
-                )
-        
-        # MODIFICATO: Se Aruba è configurato ma l'upload non è andato a buon fine, errore
+
+        # Aruba non raggiungibile dopo i retry: copia sicura su GridFS, sincronizzata su Aruba in automatico
+        gridfs_id = None
         if not upload_success:
-            add_debug_log(f"❌ Aruba Drive upload fallito - NON salvo localmente")
-            raise HTTPException(
-                status_code=503, 
-                detail="Errore: il server Aruba Drive non ha risposto correttamente. Il documento NON è stato salvato."
-            )
-        
-        # Cloud upload successful - no local copy needed
+            from document_storage import save_gridfs
+            gridfs_id = await save_gridfs(content, unique_filename, {"entity_id": entity_id})
+            storage_type = "gridfs"
+            add_debug_log("⚠️ Aruba Drive non raggiungibile: documento salvato su GridFS in attesa di sincronizzazione")
+
         file_path = None
-        add_debug_log(f"☁️ Cloud upload successful - no local copy")
         
         # Ensure storage_type is always set (safety check)
         if storage_type is None:
@@ -307,6 +317,10 @@ async def upload_document(
             "created_by": uploaded_by,
             "created_at": datetime.now(timezone.utc),
             "storage_type": storage_type,
+            "gridfs_id": gridfs_id,
+            "aruba_sync_pending": gridfs_id is not None,
+            "aruba_folder": folder_name if gridfs_id else None,
+            "aruba_filename": structured_filename if gridfs_id else None,
             "aruba_commessa_id": commessa.get("id") if commessa and (commessa.get("aruba_drive_config") or {}).get("enabled") else None,
             "nextcloud_config_used": bool(aruba_config)  # Track if Nextcloud was used
         }
@@ -335,7 +349,9 @@ async def upload_document(
         
         return {
             "success": True,
-            "message": "Documento caricato con successo",
+            "message": "Documento caricato con successo" if not gridfs_id else
+                       "Documento salvato. Aruba Drive è momentaneamente lento/non raggiungibile: verrà copiato su Aruba automaticamente.",
+            "aruba_sync_pending": gridfs_id is not None,
             "document_id": document_data["id"],
             "filename": file.filename,
             "aruba_drive_path": document_data["aruba_drive_path"]

@@ -20,6 +20,7 @@ from database import db
 from security import get_current_user
 from models import User, UserRole
 from services import NextcloudClient
+from document_storage import content_disposition
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -505,4 +506,4 @@ async def download_segnalazione_document(
     if not ok:
         raise HTTPException(status_code=404, detail="File non trovato su Aruba Drive")
     return Response(content=content, media_type=doc["file_type"],
-                    headers={"Content-Disposition": f'attachment; filename="{doc["original_filename"]}"'})
+                    headers={"Content-Disposition": content_disposition("attachment", doc["original_filename"])})

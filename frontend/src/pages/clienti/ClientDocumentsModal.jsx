@@ -303,7 +303,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
           }
         }));
 
-        uploadResults.push({ success: false, filename: file.name, error: error.message });
+        uploadResults.push({ success: false, filename: file.name, error: error.response?.data?.detail || error.message });
       }
     }
 
@@ -311,10 +311,13 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
     const successCount = uploadResults.filter(r => r.success).length;
     const errorCount = uploadResults.filter(r => !r.success).length;
     
+    const pendingCount = uploadResults.filter(r => r.success && r.data?.aruba_sync_pending).length;
     if (successCount > 0) {
       toast({
         title: "Upload Completato",
-        description: `${successCount} file caricati su Aruba Drive con successo${errorCount > 0 ? `, ${errorCount} errori` : ''}`,
+        description: pendingCount > 0
+          ? `${successCount} file salvati. Aruba Drive è lento in questo momento: ${pendingCount} verranno copiati su Aruba automaticamente.`
+          : `${successCount} file caricati su Aruba Drive con successo${errorCount > 0 ? `, ${errorCount} errori` : ''}`,
       });
     }
     
@@ -431,7 +434,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-6xl w-[95vw] max-h-[95vh] overflow-y-auto p-0">
+      <DialogContent className="max-w-6xl w-[95vw] max-h-[95vh] overflow-y-auto overflow-x-hidden p-0">
         <div className="sticky top-0 bg-white border-b border-slate-200 p-4 sm:p-6 z-10">
           <DialogHeader className="space-y-3">
             <div className="flex items-center justify-between">
@@ -514,6 +517,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                       onChange={handleFileSelect}
                       className="hidden"
                       id="file-input-multi"
+                      data-testid="client-docs-file-input"
                     />
                     <label
                       htmlFor="file-input-multi"
@@ -624,6 +628,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                       <Button
                         onClick={handleMultipleUpload}
                         disabled={uploading}
+                        data-testid="client-docs-upload-btn"
                         className="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-3"
                       >
                         {uploading ? (
@@ -721,7 +726,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                   <div className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center flex-shrink-0">
                                     <FileText className="w-4 h-4 text-blue-600" />
                                   </div>
-                                  <span className="font-medium text-slate-900 text-sm">{doc.filename}</span>
+                                  <span className="font-medium text-slate-900 text-sm break-all">{doc.original_filename || doc.filename}</span>{doc.aruba_sync_pending && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" data-testid={`doc-sync-pending-${doc.id}`}>In attesa di copia su Aruba</span>}
                                 </div>
                               </td>
                               <td className="py-4 px-4">
@@ -730,7 +735,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                 </Badge>
                               </td>
                               <td className="py-4 px-4 text-sm text-slate-600">
-                                {doc.file_size ? `${(doc.file_size / 1024 / 1024).toFixed(1)} MB` : 'N/A'}
+                                {doc.file_size ? (doc.file_size < 1024 * 1024 ? `${Math.max(1, Math.round(doc.file_size / 1024))} KB` : `${(doc.file_size / 1024 / 1024).toFixed(1)} MB`) : 'N/A'}
                               </td>
                               <td className="py-4 px-4">
                                 {doc.cloud_path || doc.aruba_drive_path ? (
@@ -763,6 +768,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                     onClick={() => handleView(doc.id, doc.filename)}
                                     className="h-8 w-8 p-0"
                                     title="Visualizza documento"
+                                    data-testid={`client-doc-view-${doc.id}`}
                                   >
                                     <Eye className="w-3 h-3" />
                                   </Button>
@@ -772,6 +778,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                     onClick={() => handleDownload(doc.id, doc.filename)}
                                     className="h-8 w-8 p-0"
                                     title="Scarica documento"
+                                    data-testid={`client-doc-download-${doc.id}`}
                                   >
                                     <Download className="w-3 h-3" />
                                   </Button>
@@ -781,6 +788,7 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                     onClick={() => handleDeleteDocument(doc.id, doc.filename)}
                                     className="h-8 w-8 p-0 hover:bg-red-50 hover:border-red-200"
                                     title="Rimuovi dalla lista"
+                                    data-testid={`client-doc-delete-${doc.id}`}
                                   >
                                     <Trash2 className="w-3 h-3" />
                                   </Button>
@@ -805,13 +813,13 @@ const ClientDocumentsModal = ({ isOpen, onClose, clientId, clientName }) => {
                                 <FileText className="w-5 h-5 text-blue-600" />
                               </div>
                               <div className="min-w-0 flex-1">
-                                <h4 className="font-medium text-slate-900 text-sm truncate">{doc.filename}</h4>
+                                <h4 className="font-medium text-slate-900 text-sm truncate">{doc.original_filename || doc.filename}</h4>
                                 <div className="flex items-center space-x-3 mt-1">
                                   <Badge variant="secondary" className="text-xs">
                                     {doc.file_type?.split('/')[1]?.toUpperCase() || 'DOC'}
                                   </Badge>
                                   <span className="text-xs text-slate-500">
-                                    {doc.file_size ? `${(doc.file_size / 1024 / 1024).toFixed(1)} MB` : 'N/A'}
+                                    {doc.file_size ? (doc.file_size < 1024 * 1024 ? `${Math.max(1, Math.round(doc.file_size / 1024))} KB` : `${(doc.file_size / 1024 / 1024).toFixed(1)} MB`) : 'N/A'}
                                   </span>
                                 </div>
                               </div>

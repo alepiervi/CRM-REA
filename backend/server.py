@@ -5343,6 +5343,12 @@ async def startup_event():
         except Exception as _idx_err:
             logging.warning(f"⚠️ Index creation failed (non-fatal): {_idx_err}")
 
+        try:
+            from document_storage import sync_pending_loop
+            asyncio.create_task(sync_pending_loop())
+        except Exception as _sync_err:
+            logging.warning(f"⚠️ Document sync loop not started: {_sync_err}")
+
         # ---- One-shot migration: legacy inline notes → cliente_note_history ----
         # Idempotent via marker doc in `system_migrations`.
         try:
@@ -7149,9 +7155,10 @@ async def get_client_documents(
         if not client:
             raise HTTPException(status_code=404, detail="Cliente non trovato")
             
-        # Check user authorization for this client's documents
-        # TODO: Add proper role-based authorization logic here
-        
+        from document_storage import _user_can_access
+        if not _user_can_access(current_user, {"entity_type": "clienti", "entity_id": client_id}, client):
+            raise HTTPException(status_code=403, detail="Non autorizzato a vedere i documenti di questo cliente")
+
         documents = await db.documents.find({
             "entity_type": "clienti", 
             "entity_id": client_id,
@@ -7193,8 +7200,10 @@ async def delete_document_metadata(
         if not document:
             raise HTTPException(status_code=404, detail="Documento non trovato")
             
-        # TODO: Check user authorization for this document
-        
+        from document_storage import _user_can_access, _load_entity
+        if not _user_can_access(current_user, document, await _load_entity(document)):
+            raise HTTPException(status_code=403, detail="Non autorizzato a eliminare questo documento")
+
         # Remove from database (keeps file on Aruba Drive)
         result = await db.documents.delete_one({"id": document_id})
         
@@ -7204,9 +7213,9 @@ async def delete_document_metadata(
         logging.info(f"Document metadata deleted: {document_id} - {document.get('filename')}")
         
         # 📝 LOG: Registra la cancellazione del documento (solo per clienti)
-        if document.get('cliente_id'):
+        if document.get('entity_type') == 'clienti' or document.get('cliente_id'):
             await log_client_action(
-                cliente_id=document['cliente_id'],
+                cliente_id=document.get('cliente_id') or document['entity_id'],
                 action=ClienteLogAction.DOCUMENT_DELETED,
                 description=f"Documento eliminato: {document.get('filename')}",
                 user=current_user,
