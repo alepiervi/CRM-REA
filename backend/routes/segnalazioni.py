@@ -45,7 +45,7 @@ class SegnalazioneCreate(BaseModel):
 
 class AssegnazioneUpdate(BaseModel):
     commessa_id: str
-    servizio_id: str
+    servizio_id: Optional[str] = None
 
 
 class EsitoUpdate(BaseModel):
@@ -72,7 +72,7 @@ def _scope_query(user: User) -> dict:
     if user.role in ESITO_ROLES:
         q = {"commessa_id": {"$in": user.commesse_autorizzate or []}}
         if user.servizi_autorizzati:
-            q["servizio_id"] = {"$in": user.servizi_autorizzati}
+            q["servizio_id"] = {"$in": [*user.servizi_autorizzati, None]}
         return {"$or": [{"commessa_id": None}, q]}
     raise HTTPException(status_code=403, detail="Accesso non consentito alle segnalazioni")
 
@@ -118,15 +118,15 @@ async def get_segnalazioni_options(current_user: User = Depends(get_current_user
     s_query = {"is_active": {"$ne": False}}
     if current_user.role not in FULL_VIEW_ROLES:
         c_query["id"] = {"$in": current_user.commesse_autorizzate or []}
-        if current_user.servizi_autorizzati:
-            s_query["id"] = {"$in": current_user.servizi_autorizzati}
     commesse = await db.commesse.find(c_query, {"_id": 0, "id": 1, "nome": 1}).to_list(None)
     s_query["commessa_id"] = {"$in": [c["id"] for c in commesse]}
     servizi = await db.servizi.find(s_query, {"_id": 0, "id": 1, "nome": 1, "commessa_id": 1}).to_list(None)
+    limit = None if current_user.role in FULL_VIEW_ROLES else (current_user.servizi_autorizzati or None)
     result = []
     for c in sorted(commesse, key=lambda x: (x.get("nome") or "").lower()):
-        srv = sorted([s for s in servizi if s["commessa_id"] == c["id"]], key=lambda x: (x.get("nome") or "").lower())
-        if srv:
+        tutti = [s for s in servizi if s["commessa_id"] == c["id"]]
+        srv = sorted([s for s in tutti if limit is None or s["id"] in limit], key=lambda x: (x.get("nome") or "").lower())
+        if srv or not tutti:
             result.append({"id": c["id"], "nome": c["nome"], "servizi": [{"id": s["id"], "nome": s["nome"]} for s in srv]})
     custom = await db.segnalazioni_esiti.find(
         {"commessa_id": {"$in": [c["id"] for c in commesse]}}, {"_id": 0}).sort("created_at", 1).to_list(None)
@@ -411,7 +411,7 @@ def _can_see(u: dict, seg: dict) -> bool:
     if seg["commessa_id"] not in (u.get("commesse_autorizzate") or []):
         return False
     servizi = u.get("servizi_autorizzati") or []
-    return not servizi or seg.get("servizio_id") in servizi
+    return not servizi or not seg.get("servizio_id") or seg["servizio_id"] in servizi
 
 
 async def _operatori_for(seg: dict) -> list:
@@ -483,17 +483,22 @@ async def update_assegnazione(segnalazione_id: str, data: AssegnazioneUpdate, cu
         raise HTTPException(status_code=403, detail="Solo il BackOffice Commessa può assegnare commessa e servizio")
     seg = await _get_accessible(segnalazione_id, current_user)
     _check_in_carico(seg, current_user)
-    servizio = await db.servizi.find_one({"id": data.servizio_id, "commessa_id": data.commessa_id, "is_active": {"$ne": False}}, {"_id": 0, "nome": 1})
-    if not servizio:
-        raise HTTPException(status_code=400, detail="Servizio non valido per la commessa selezionata")
+    commessa = await db.commesse.find_one({"id": data.commessa_id, "is_active": {"$ne": False}}, {"_id": 0, "nome": 1})
+    if not commessa:
+        raise HTTPException(status_code=400, detail="Commessa non valida")
+    s_query = {"commessa_id": data.commessa_id, "is_active": {"$ne": False}}
+    if data.servizio_id:
+        s_query["id"] = data.servizio_id
+    servizio = await db.servizi.find_one(s_query, {"_id": 0, "nome": 1})
+    if bool(servizio) != bool(data.servizio_id):
+        raise HTTPException(status_code=400, detail="Servizio non valido per la commessa selezionata" if data.servizio_id else "Seleziona il servizio")
     if current_user.role != UserRole.ADMIN and (
         data.commessa_id not in (current_user.commesse_autorizzate or [])
-        or (current_user.servizi_autorizzati and data.servizio_id not in current_user.servizi_autorizzati)
+        or (data.servizio_id and current_user.servizi_autorizzati and data.servizio_id not in current_user.servizi_autorizzati)
     ):
         raise HTTPException(status_code=403, detail="Commessa o servizio non autorizzati")
-    commessa = await db.commesse.find_one({"id": data.commessa_id}, {"_id": 0, "nome": 1})
-    update = {"commessa_id": data.commessa_id, "commessa_nome": (commessa or {}).get("nome"),
-              "servizio_id": data.servizio_id, "servizio_nome": servizio.get("nome"),
+    update = {"commessa_id": data.commessa_id, "commessa_nome": commessa["nome"],
+              "servizio_id": data.servizio_id or None, "servizio_nome": (servizio or {}).get("nome"),
               "assegnato_by": current_user.username, "updated_at": datetime.now(timezone.utc).isoformat()}
     if not seg.get("aruba_commessa_id"):
         update["aruba_commessa_id"] = data.commessa_id

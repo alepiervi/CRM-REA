@@ -18,7 +18,7 @@ export const SegnalazioniMobileList = ({ items, loading, onOpen, showInCarico, u
         {s.sotto_esiti?.length > 0 && <p className="text-xs text-emerald-700 mt-1">{s.sotto_esiti.join(", ")}</p>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-slate-500">
           <span>{formatDate(s.created_at)}</span>
-          <span>{s.commessa_id ? `${s.commessa_nome} · ${s.servizio_nome}` : "Da assegnare"}</span>
+          <span>{s.commessa_id ? [s.commessa_nome, s.servizio_nome].filter(Boolean).join(" · ") : "Da assegnare"}</span>
           {showInCarico && s.in_carico_username && <span className="inline-flex items-center gap-1 text-amber-700"><Lock className="w-3 h-3" />{s.in_carico_id === userId ? "Tu" : s.in_carico_username}</span>}
           {s.documents?.length > 0 && <span className="inline-flex items-center gap-1"><Paperclip className="w-3 h-3" />{s.documents.length}</span>}
           {showInCarico && <span>da {s.created_by_username}</span>}

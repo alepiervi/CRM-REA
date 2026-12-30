@@ -123,7 +123,7 @@ export default function Segnalazioni() {
                 <TableRow key={s.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setOpenId(s.id)} data-testid={`segnalazione-row-${s.id}`}>
                   <TableCell className="font-medium">{s.nome} {s.cognome}</TableCell>
                   <TableCell>{s.telefono}</TableCell>
-                  <TableCell className="text-sm">{s.commessa_id ? <>{s.commessa_nome} <span className="text-slate-400">·</span> {s.servizio_nome}</> : <span className="text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 text-xs" data-testid={`segnalazione-da-assegnare-${s.id}`}>Da assegnare</span>}</TableCell>
+                  <TableCell className="text-sm">{s.commessa_id ? <>{s.commessa_nome}{s.servizio_nome && <> <span className="text-slate-400">·</span> {s.servizio_nome}</>}</> : <span className="text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 text-xs" data-testid={`segnalazione-da-assegnare-${s.id}`}>Da assegnare</span>}</TableCell>
                   <TableCell className="text-sm">{s.created_by_username}</TableCell>
                   <TableCell className="text-sm whitespace-nowrap">{formatDate(s.created_at)}</TableCell>
                   <TableCell><EsitoBadge esito={s.esito} colore={s.esito_colore} sottoEsiti={s.sotto_esiti} testId={`segnalazione-esito-${s.id}`} /></TableCell>

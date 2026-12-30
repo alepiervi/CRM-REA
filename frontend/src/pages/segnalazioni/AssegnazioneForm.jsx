@@ -12,12 +12,13 @@ export const AssegnazioneForm = ({ segnalazione, options, onSaved }) => {
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
   const commessa = options.find((c) => c.id === commessaId);
-  const unchanged = commessaId === segnalazione.commessa_id && servizioId === segnalazione.servizio_id;
+  const senzaServizi = !!commessa && commessa.servizi.length === 0;
+  const unchanged = commessaId === (segnalazione.commessa_id || "") && servizioId === (segnalazione.servizio_id || "");
 
   const save = async () => {
     setSaving(true);
     try {
-      await axios.put(`${API}/segnalazioni/${segnalazione.id}/assegnazione`, { commessa_id: commessaId, servizio_id: servizioId });
+      await axios.put(`${API}/segnalazioni/${segnalazione.id}/assegnazione`, { commessa_id: commessaId, servizio_id: servizioId || null });
       toast({ title: "Commessa e servizio assegnati" });
       onSaved();
     } catch (e) {
@@ -35,12 +36,12 @@ export const AssegnazioneForm = ({ segnalazione, options, onSaved }) => {
           <SelectTrigger data-testid="assegnazione-commessa-select"><SelectValue placeholder="Seleziona commessa" /></SelectTrigger>
           <SelectContent>{options.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
         </Select>
-        <Select value={servizioId} onValueChange={setServizioId} disabled={!commessa}>
-          <SelectTrigger data-testid="assegnazione-servizio-select"><SelectValue placeholder="Seleziona servizio" /></SelectTrigger>
+        <Select value={servizioId} onValueChange={setServizioId} disabled={!commessa || senzaServizi}>
+          <SelectTrigger data-testid="assegnazione-servizio-select"><SelectValue placeholder={senzaServizi ? "Nessun servizio previsto" : "Seleziona servizio"} /></SelectTrigger>
           <SelectContent>{(commessa?.servizi || []).map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}</SelectContent>
         </Select>
       </div>
-      <Button size="sm" onClick={save} disabled={saving || !commessaId || !servizioId || unchanged} data-testid="assegnazione-save-btn">
+      <Button size="sm" onClick={save} disabled={saving || !commessa || (!servizioId && !senzaServizi) || unchanged} data-testid="assegnazione-save-btn">
         {saving ? "Salvataggio..." : "Salva assegnazione"}
       </Button>
     </div>

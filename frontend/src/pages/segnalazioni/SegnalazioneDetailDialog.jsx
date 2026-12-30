@@ -34,7 +34,7 @@ export const SegnalazioneDetailDialog = ({ id, onClose, user, meta, onChanged })
               <Field label="Nome" value={seg.nome} testId="detail-nome" />
               <Field label="Cognome" value={seg.cognome} testId="detail-cognome" />
               <Field label="Telefono" value={seg.telefono} testId="detail-telefono" />
-              <Field label="Commessa / Servizio" value={seg.commessa_id ? `${seg.commessa_nome} · ${seg.servizio_nome}` : "Da assegnare"} testId="detail-commessa" />
+              <Field label="Commessa / Servizio" value={seg.commessa_id ? [seg.commessa_nome, seg.servizio_nome].filter(Boolean).join(" · ") : "Da assegnare"} testId="detail-commessa" />
               <Field label="Segnalato da" value={`${seg.created_by_username} · ${formatDate(seg.created_at)}`} testId="detail-created-by" />
               <div><p className="text-xs uppercase tracking-wide text-slate-500">Esito attuale</p><EsitoBadge esito={seg.esito} colore={seg.esito_colore} sottoEsiti={seg.sotto_esiti} testId="detail-esito-badge" /></div>
             </div>
