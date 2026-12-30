@@ -1,11 +1,11 @@
 import React from "react";
 import { Badge } from "../../components/ui/badge";
-import { ESITO_STYLES } from "./shared";
+import { ESITO_STYLES, customStyle } from "./shared";
 
-export const EsitoBadge = ({ esito, sottoEsiti = [], testId }) => (
+export const EsitoBadge = ({ esito, colore, sottoEsiti = [], testId }) => (
   <div className="flex flex-wrap items-center gap-1" data-testid={testId}>
     {esito ? (
-      <Badge variant="outline" className={`${ESITO_STYLES[esito]} font-semibold`}>{esito}</Badge>
+      <Badge variant="outline" className={`${ESITO_STYLES[esito] || ""} font-semibold`} style={customStyle(colore)}>{esito}</Badge>
     ) : (
       <Badge variant="outline" className="bg-slate-100 text-slate-600 border-slate-200">Da lavorare</Badge>
     )}

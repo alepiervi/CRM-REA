@@ -5,10 +5,12 @@ import { Label } from "../../components/ui/label";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Textarea } from "../../components/ui/textarea";
 import { useToast } from "../../hooks/use-toast";
-import { API, ESITO_STYLES, errMsg } from "./shared";
+import { API, ESITO_STYLES, customStyle, errMsg } from "./shared";
 
-export const EsitoForm = ({ segnalazione, esiti, sottoEsitiOk, onSaved }) => {
-  const [esito, setEsito] = useState(segnalazione.esito || "");
+export const EsitoForm = ({ segnalazione, esiti, esitiCustom, sottoEsitiOk, onSaved }) => {
+  const custom = esitiCustom.filter((e) => e.commessa_id === segnalazione.commessa_id);
+  const opzioni = [...esiti.map((nome) => ({ nome })), ...custom];
+  const [esito, setEsito] = useState(opzioni.some((o) => o.nome === segnalazione.esito) ? segnalazione.esito : "");
   const [sotto, setSotto] = useState(segnalazione.sotto_esiti || []);
   const [nota, setNota] = useState(segnalazione.nota_esito || "");
   const [saving, setSaving] = useState(false);
@@ -34,14 +36,18 @@ export const EsitoForm = ({ segnalazione, esiti, sottoEsitiOk, onSaved }) => {
   return (
     <div className="space-y-4 border rounded-lg p-4 bg-slate-50" data-testid="esito-form">
       <Label className="font-semibold">Esito</Label>
-      <div className="flex gap-2">
-        {esiti.map((e) => (
+      <div className="flex flex-wrap gap-2">
+        {opzioni.map(({ nome: e, colore }) => (
           <button key={e} type="button" onClick={() => setEsito(e)} data-testid={`esito-option-${e.toLowerCase().replace(/\s+/g, "-")}`}
-            className={`px-5 py-2 rounded-md border text-sm font-semibold transition-colors ${esito === e ? ESITO_STYLES[e] + " ring-2 ring-offset-1 ring-slate-400" : "bg-white text-slate-600 hover:bg-slate-100"}`}>
+            style={esito === e ? customStyle(colore) : undefined}
+            className={`px-5 py-2 rounded-md border text-sm font-semibold transition-colors ${esito === e ? (ESITO_STYLES[e] || "") + " ring-2 ring-offset-1 ring-slate-400" : "bg-white text-slate-600 hover:bg-slate-100"}`}>
             {e}
           </button>
         ))}
       </div>
+      {!segnalazione.commessa_id && esitiCustom.length > 0 && (
+        <p className="text-xs text-slate-500" data-testid="esiti-custom-hint">Assegna la commessa qui sotto per vedere anche i suoi esiti personalizzati.</p>
+      )}
       {esito === "OK" && (
         <div data-testid="sotto-esiti-section">
           <Label className="text-sm">Sotto esiti * <span className="text-slate-500 font-normal">(selezione multipla)</span></Label>

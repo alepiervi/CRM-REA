@@ -9,6 +9,9 @@ export const ESITO_STYLES = {
   "In lavorazione": "bg-sky-100 text-sky-800 border-sky-200",
 };
 
+export const customStyle = (colore) =>
+  colore ? { backgroundColor: `${colore}1f`, color: colore, borderColor: `${colore}66` } : undefined;
+
 export const ESITO_ROLES = ["admin", "responsabile_commessa", "backoffice_commessa"];
 
 export const errMsg = (e, fallback) => e?.response?.data?.detail || fallback;

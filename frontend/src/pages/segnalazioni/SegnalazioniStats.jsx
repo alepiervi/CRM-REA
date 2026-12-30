@@ -36,6 +36,16 @@ export const SegnalazioniStats = ({ stats, onOpen }) => {
         <Kpi label="NR" value={stats.per_esito.NR} tone="text-amber-600" testId="stat-nr" />
         <Kpi label="% OK su esitate" value={`${stats.tasso_ok}%`} tone="text-blue-700" testId="stat-tasso-ok" />
       </div>
+      {stats.esiti_custom.length > 0 && (
+        <Card><CardContent className="p-4" data-testid="stat-esiti-custom">
+          <p className="text-sm font-semibold mb-2">Esiti personalizzati</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-2">
+            {stats.esiti_custom.map((e) => (
+              <div key={e.nome} className="flex items-center gap-2 text-sm"><EsitoBadge esito={e.nome} colore={e.colore} /><b>{e.count}</b></div>
+            ))}
+          </div>
+        </CardContent></Card>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <Card><CardContent className="p-4 space-y-2" data-testid="stat-sotto-esiti">
           <p className="text-sm font-semibold mb-2">Dettaglio OK per tipologia</p>
@@ -48,7 +58,7 @@ export const SegnalazioniStats = ({ stats, onOpen }) => {
             {stats.ultime_esitate.map((s) => (
               <li key={s.id} className="py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-50 px-1 rounded" onClick={() => onOpen(s.id)} data-testid={`ultima-esitata-${s.id}`}>
                 <span className="text-sm"><b>{s.nome} {s.cognome}</b> <span className="text-slate-400">· {formatDate(s.esito_at)}</span></span>
-                <EsitoBadge esito={s.esito} sottoEsiti={s.sotto_esiti} />
+                <EsitoBadge esito={s.esito} colore={s.esito_colore} sottoEsiti={s.sotto_esiti} />
               </li>
             ))}
           </ul>

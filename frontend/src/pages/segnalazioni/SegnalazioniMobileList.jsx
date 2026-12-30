@@ -13,7 +13,7 @@ export const SegnalazioniMobileList = ({ items, loading, onOpen, showInCarico, u
             <p className="font-semibold truncate">{s.nome} {s.cognome}</p>
             <p className="text-sm text-slate-600">{s.telefono}</p>
           </div>
-          <EsitoBadge esito={s.esito} sottoEsiti={[]} />
+          <EsitoBadge esito={s.esito} colore={s.esito_colore} sottoEsiti={[]} />
         </div>
         {s.sotto_esiti?.length > 0 && <p className="text-xs text-emerald-700 mt-1">{s.sotto_esiti.join(", ")}</p>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-slate-500">

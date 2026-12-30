@@ -23,10 +23,38 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 SMTP_FROM_EMAIL = os.environ.get("SMTP_FROM_EMAIL", "")
 SMTP_FROM_NAME = os.environ.get("SMTP_FROM_NAME", "CRM Notifiche")
 
+# --- Protezione anti-blocco IP Aruba -------------------------------------
+# Aruba blocca l'IP di uscita dopo ripetuti login SMTP falliti, e il blocco
+# si estende anche ad arubadrive.com (download documenti). Dopo un errore di
+# autenticazione si sospende l'invio per 30 minuti invece di ritentare su
+# ogni singolo lead.
+SMTP_AUTH_COOLDOWN_SECONDS = 1800
+_smtp_auth_blocked_until = None
+
+
+def _smtp_is_blocked():
+    if _smtp_auth_blocked_until is None:
+        return False
+    return datetime.now(timezone.utc) < _smtp_auth_blocked_until
+
+
+def _smtp_block():
+    global _smtp_auth_blocked_until
+    _smtp_auth_blocked_until = datetime.now(timezone.utc) + timedelta(seconds=SMTP_AUTH_COOLDOWN_SECONDS)
+    logging.error(
+        "[EMAIL] Autenticazione SMTP fallita: invio sospeso per %s minuti "
+        "per evitare il blocco IP da parte di Aruba.",
+        SMTP_AUTH_COOLDOWN_SECONDS // 60,
+    )
+
 async def send_email_notification(to_email: str, subject: str, body_html: str):
     """Send email notification via SMTP (Aruba)"""
     if not SMTP_USER or not SMTP_PASSWORD:
         logging.warning("[EMAIL] SMTP credentials not configured - email not sent")
+        return False
+
+    if _smtp_is_blocked():
+        logging.warning("[EMAIL] Invio sospeso (cooldown autenticazione SMTP) - email non inviata a %s", to_email)
         return False
     
     try:
@@ -58,6 +86,11 @@ async def send_email_notification(to_email: str, subject: str, body_html: str):
         logging.info(f"[EMAIL] Email sent successfully to {to_email}: {subject}")
         return True
         
+    except smtplib.SMTPAuthenticationError as e:
+        _smtp_block()
+        logging.error(f"[EMAIL] Failed to send email to {to_email}: {str(e)}")
+        return False
+
     except Exception as e:
         logging.error(f"[EMAIL] Failed to send email to {to_email}: {str(e)}")
         return False
@@ -249,17 +282,24 @@ async def send_lead_reminder_email(agent_id: str, lead_data: dict, days_unworked
         # Invia email all'agente
         result = await send_email_notification(agent_email, subject, body_html)
         
-        if result:
-            # Log the reminder
-            await db.lead_notifications.insert_one({
-                "id": str(uuid.uuid4()),
-                "lead_id": lead_id,
-                "agent_id": agent_id,
-                "type": f"reminder_{days_unworked}_days",
-                "sent_at": datetime.now(timezone.utc),
-                "email": agent_email,
-                "success": True
-            })
+        # Il tipo deve combaciare con quello cercato da
+        # check_and_send_lead_reminders ("reminder_7_days" / "reminder_3_days"),
+        # altrimenti il controllo anti-duplicato non trova mai nulla e il
+        # reminder viene re-inviato ogni ora.
+        reminder_type = "reminder_7_days" if days_unworked >= 7 else "reminder_3_days"
+
+        # Registrato anche in caso di fallimento: evita di ritentare lo stesso
+        # lead ogni ora (causa dei login SMTP ripetuti).
+        await db.lead_notifications.insert_one({
+            "id": str(uuid.uuid4()),
+            "lead_id": lead_id,
+            "agent_id": agent_id,
+            "type": reminder_type,
+            "days_unworked": days_unworked,
+            "sent_at": datetime.now(timezone.utc),
+            "email": agent_email,
+            "success": bool(result)
+        })
         
         # Per i 7 giorni, invia anche al Referente
         if days_unworked >= 7:
@@ -553,6 +593,35 @@ async def check_and_send_lead_reminders():
 # Background scheduler for reminders
 reminder_scheduler_running = False
 
+# Durata del lock: poco meno dell'intervallo di esecuzione (1 ora).
+REMINDER_LOCK_SECONDS = 3300
+
+
+async def _acquire_reminder_lock():
+    """Garantisce che il giro di reminder venga eseguito da una sola istanza.
+
+    Usa un documento di lock con scadenza: l'istanza che riesce a scriverlo
+    esegue il giro, le altre lo saltano. Se il lock non e' ottenibile per un
+    errore del database si procede comunque, per non perdere i reminder.
+    """
+    now = datetime.now(timezone.utc)
+    try:
+        res = await db.scheduler_locks.update_one(
+            {
+                "name": "lead_reminders",
+                "$or": [
+                    {"expires_at": {"$lte": now}},
+                    {"expires_at": {"$exists": False}},
+                ],
+            },
+            {"$set": {"expires_at": now + timedelta(seconds=REMINDER_LOCK_SECONDS), "acquired_at": now}},
+            upsert=True,
+        )
+        return bool(res.modified_count or res.upserted_id)
+    except Exception as e:
+        logging.warning(f"[SCHEDULER] Lock non disponibile ({e}); esecuzione comunque consentita")
+        return True
+
 async def start_reminder_scheduler():
     """Start background scheduler for lead reminders - runs every hour"""
     global reminder_scheduler_running
@@ -566,8 +635,12 @@ async def start_reminder_scheduler():
     
     while reminder_scheduler_running:
         try:
-            # Run reminder check
-            await check_and_send_lead_reminders()
+            # L'app gira su piu' istanze: senza lock ogni istanza eseguirebbe
+            # lo stesso giro di reminder, raddoppiando i login SMTP.
+            if await _acquire_reminder_lock():
+                await check_and_send_lead_reminders()
+            else:
+                logging.info("[SCHEDULER] Giro saltato: lock gia' attivo su un'altra istanza")
         except Exception as e:
             logging.error(f"[SCHEDULER] Error in reminder scheduler: {str(e)}")
         

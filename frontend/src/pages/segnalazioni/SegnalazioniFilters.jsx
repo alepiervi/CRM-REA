@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Search } from "lucide-react";
 import { DateRangeFilter } from "./DateRangeFilter";
 
-export const SegnalazioniFilters = ({ filters, setFilters, options, segnalatori, showSegnalatore }) => (
+export const SegnalazioniFilters = ({ filters, setFilters, options, esiti, segnalatori, showSegnalatore }) => (
   <div className="flex flex-col lg:flex-row lg:flex-wrap gap-3">
     <div className="relative flex-1 min-w-[220px]">
       <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -16,10 +16,7 @@ export const SegnalazioniFilters = ({ filters, setFilters, options, segnalatori,
       <SelectContent>
         <SelectItem value="all">Tutti gli esiti</SelectItem>
         <SelectItem value="da_lavorare">Da lavorare</SelectItem>
-        <SelectItem value="OK">OK</SelectItem>
-        <SelectItem value="KO">KO</SelectItem>
-        <SelectItem value="NR">NR</SelectItem>
-        <SelectItem value="In lavorazione">In lavorazione</SelectItem>
+        {esiti.map((e) => <SelectItem key={e} value={e}>{e}</SelectItem>)}
       </SelectContent>
     </Select>
     <Select value={filters.commessa_id} onValueChange={(v) => setFilters({ ...filters, commessa_id: v })}>

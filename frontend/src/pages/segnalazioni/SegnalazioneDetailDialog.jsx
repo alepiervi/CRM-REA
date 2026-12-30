@@ -36,7 +36,7 @@ export const SegnalazioneDetailDialog = ({ id, onClose, user, meta, onChanged })
               <Field label="Telefono" value={seg.telefono} testId="detail-telefono" />
               <Field label="Commessa / Servizio" value={seg.commessa_id ? `${seg.commessa_nome} · ${seg.servizio_nome}` : "Da assegnare"} testId="detail-commessa" />
               <Field label="Segnalato da" value={`${seg.created_by_username} · ${formatDate(seg.created_at)}`} testId="detail-created-by" />
-              <div><p className="text-xs uppercase tracking-wide text-slate-500">Esito attuale</p><EsitoBadge esito={seg.esito} sottoEsiti={seg.sotto_esiti} testId="detail-esito-badge" /></div>
+              <div><p className="text-xs uppercase tracking-wide text-slate-500">Esito attuale</p><EsitoBadge esito={seg.esito} colore={seg.esito_colore} sottoEsiti={seg.sotto_esiti} testId="detail-esito-badge" /></div>
             </div>
             <Field label="Note" value={seg.note} testId="detail-note" />
             {seg.nota_esito && <Field label={`Nota esito (${seg.esito_by || ""})`} value={seg.nota_esito} testId="detail-nota-esito" />}
@@ -44,7 +44,7 @@ export const SegnalazioneDetailDialog = ({ id, onClose, user, meta, onChanged })
               <PresaInCaricoBox segnalazione={seg} user={user} onChanged={refresh} />
             )}
             {ESITO_ROLES.includes(user.role) && canWork && (
-              <EsitoForm key={seg.updated_at} segnalazione={seg} esiti={meta.esiti} sottoEsitiOk={meta.sotto_esiti_ok} onSaved={refresh} />
+              <EsitoForm key={seg.updated_at} segnalazione={seg} esiti={meta.esiti} esitiCustom={meta.esiti_custom} sottoEsitiOk={meta.sotto_esiti_ok} onSaved={refresh} />
             )}
             {ESITO_ROLES.includes(user.role) && canWork && (
               <AssegnazioneForm key={`a-${seg.updated_at}`} segnalazione={seg} options={meta.commesse} onSaved={refresh} />

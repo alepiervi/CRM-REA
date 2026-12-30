@@ -54,6 +54,16 @@ class EsitoUpdate(BaseModel):
     nota_esito: Optional[str] = ""
 
 
+class EsitoCustomUpdate(BaseModel):
+    nome: str = Field(min_length=1, max_length=40)
+    colore: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    chiude: bool = True
+
+
+class EsitoCustomCreate(EsitoCustomUpdate):
+    commessa_id: str
+
+
 def _scope_query(user: User) -> dict:
     if user.role in FULL_VIEW_ROLES:
         return {}
@@ -118,7 +128,64 @@ async def get_segnalazioni_options(current_user: User = Depends(get_current_user
         srv = sorted([s for s in servizi if s["commessa_id"] == c["id"]], key=lambda x: (x.get("nome") or "").lower())
         if srv:
             result.append({"id": c["id"], "nome": c["nome"], "servizi": [{"id": s["id"], "nome": s["nome"]} for s in srv]})
-    return {"commesse": result, "esiti": ESITI, "sotto_esiti_ok": SOTTO_ESITI_OK, "competenze": COMPETENZE}
+    custom = await db.segnalazioni_esiti.find(
+        {"commessa_id": {"$in": [c["id"] for c in commesse]}}, {"_id": 0}).sort("created_at", 1).to_list(None)
+    usati = await db.segnalazioni.distinct("esito", _scope_query(current_user))
+    nomi = {c["nome"] for c in custom} | {e for e in usati if e}
+    esiti_filtro = ESITI + sorted(nomi - set(ESITI), key=str.lower)
+    return {"commesse": result, "esiti": ESITI, "esiti_custom": custom, "esiti_filtro": esiti_filtro, "sotto_esiti_ok": SOTTO_ESITI_OK, "competenze": COMPETENZE}
+
+
+def _require_admin(user: User):
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo l'Admin può gestire gli esiti")
+
+
+async def _valid_nome_esito(nome: str, commessa_id: str, exclude_id: Optional[str] = None) -> str:
+    nome = " ".join(nome.split())
+    if not nome:
+        raise HTTPException(status_code=400, detail="Inserisci il nome dell'esito")
+    if nome.lower() in {e.lower() for e in ESITI} | {"da lavorare", "da_lavorare", "all"}:
+        raise HTTPException(status_code=400, detail=f"'{nome}' è già un esito standard")
+    if await db.segnalazioni_esiti.find_one({
+        "commessa_id": commessa_id, "id": {"$ne": exclude_id}, "nome": {"$regex": f"^{re.escape(nome)}$", "$options": "i"}}):
+        raise HTTPException(status_code=400, detail=f"L'esito '{nome}' esiste già per questa commessa")
+    return nome
+
+
+@router.post("/segnalazioni/esiti-custom")
+async def create_esito_custom(data: EsitoCustomCreate, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    if not await db.commesse.find_one({"id": data.commessa_id}, {"_id": 0, "id": 1}):
+        raise HTTPException(status_code=404, detail="Commessa non trovata")
+    doc = {"id": str(uuid.uuid4()), "commessa_id": data.commessa_id,
+           "nome": await _valid_nome_esito(data.nome, data.commessa_id), "colore": data.colore, "chiude": data.chiude,
+           "created_by": current_user.username, "created_at": datetime.now(timezone.utc).isoformat()}
+    await db.segnalazioni_esiti.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.put("/segnalazioni/esiti-custom/{esito_id}")
+async def update_esito_custom(esito_id: str, data: EsitoCustomUpdate, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    current = await db.segnalazioni_esiti.find_one({"id": esito_id}, {"_id": 0})
+    if not current:
+        raise HTTPException(status_code=404, detail="Esito non trovato")
+    nome = await _valid_nome_esito(data.nome, current["commessa_id"], esito_id)
+    await db.segnalazioni_esiti.update_one(
+        {"id": esito_id}, {"$set": {"nome": nome, "colore": data.colore, "chiude": data.chiude}})
+    await db.segnalazioni.update_many({"esito_id": esito_id}, {"$set": {"esito": nome, "esito_colore": data.colore}})
+    return await db.segnalazioni_esiti.find_one({"id": esito_id}, {"_id": 0})
+
+
+@router.delete("/segnalazioni/esiti-custom/{esito_id}")
+async def delete_esito_custom(esito_id: str, current_user: User = Depends(get_current_user)):
+    _require_admin(current_user)
+    res = await db.segnalazioni_esiti.delete_one({"id": esito_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Esito non trovato")
+    return {"success": True}
 
 
 @router.get("/segnalazioni/da-lavorare/count")
@@ -185,7 +252,7 @@ def _filters_query(
     f = {}
     if esito == "da_lavorare":
         f["esito"] = None
-    elif esito in ESITI:
+    elif esito:
         f["esito"] = esito
     if commessa_id:
         f["commessa_id"] = None if commessa_id == "none" else commessa_id
@@ -220,17 +287,24 @@ async def list_segnalazioni(query: dict = Depends(_filters_query), current_user:
 @router.get("/segnalazioni/stats/summary")
 async def segnalazioni_stats(query: dict = Depends(_filters_query)):
     docs = await db.segnalazioni.find(
-        query, {"_id": 0, "id": 1, "nome": 1, "cognome": 1, "esito": 1, "sotto_esiti": 1, "esito_at": 1, "servizio_nome": 1}
+        query, {"_id": 0, "id": 1, "nome": 1, "cognome": 1, "esito": 1, "sotto_esiti": 1, "esito_at": 1, "servizio_nome": 1,
+                "esito_colore": 1, "esito_chiude": 1}
     ).to_list(None)
     by_esito = {e: sum(1 for d in docs if d.get("esito") == e) for e in ESITI}
-    esitate = sum(by_esito[e] for e in ESITI_FINALI)
+    custom = {}
+    for d in docs:
+        if d.get("esito") and d["esito"] not in ESITI:
+            c = custom.setdefault(d["esito"], {"nome": d["esito"], "colore": d.get("esito_colore"), "count": 0})
+            c["count"] += 1
+    esitate = sum(1 for d in docs if d.get("esito") in ESITI_FINALI or d.get("esito_chiude"))
     sotto = {s: sum(1 for d in docs if s in (d.get("sotto_esiti") or [])) for s in SOTTO_ESITI_OK}
     recenti = sorted([d for d in docs if d.get("esito_at")], key=lambda d: d["esito_at"], reverse=True)[:5]
     return {
         "totale": len(docs),
-        "da_lavorare": len(docs) - sum(by_esito.values()),
+        "da_lavorare": sum(1 for d in docs if not d.get("esito")),
         "esitate": esitate,
         "per_esito": by_esito,
+        "esiti_custom": sorted(custom.values(), key=lambda c: -c["count"]),
         "tasso_ok": round(by_esito["OK"] * 100 / esitate, 1) if esitate else 0,
         "sotto_esiti": sotto,
         "ultime_esitate": recenti,
@@ -437,7 +511,10 @@ async def update_esito(segnalazione_id: str, data: EsitoUpdate, current_user: Us
         raise HTTPException(status_code=403, detail="Solo il BackOffice Commessa può esitare le segnalazioni")
     seg = await _get_accessible(segnalazione_id, current_user)
     _check_in_carico(seg, current_user)
-    if data.esito not in ESITI:
+    custom = None
+    if data.esito not in ESITI and seg.get("commessa_id"):
+        custom = await db.segnalazioni_esiti.find_one({"commessa_id": seg["commessa_id"], "nome": data.esito}, {"_id": 0})
+    if data.esito not in ESITI and not custom:
         raise HTTPException(status_code=400, detail="Esito non valido")
     sotto = [s for s in SOTTO_ESITI_OK if s in data.sotto_esiti] if data.esito == "OK" else []
     if data.esito == "OK" and not sotto:
@@ -445,10 +522,12 @@ async def update_esito(segnalazione_id: str, data: EsitoUpdate, current_user: Us
     now = datetime.now(timezone.utc).isoformat()
     entry = {"esito": data.esito, "sotto_esiti": sotto, "nota_esito": (data.nota_esito or "").strip(),
              "by_id": current_user.id, "by_username": current_user.username, "at": now}
-    update = {"esito": data.esito, "sotto_esiti": sotto, "nota_esito": entry["nota_esito"],
+    chiude = custom["chiude"] if custom else data.esito != IN_LAVORAZIONE
+    update = {"esito": data.esito, "esito_id": custom["id"] if custom else None,
+              "esito_colore": custom["colore"] if custom else None, "esito_chiude": chiude, "sotto_esiti": sotto, "nota_esito": entry["nota_esito"],
               "esito_by": current_user.username, "esito_at": now, "updated_at": now,
               "competenze": {k: v for k, v in (seg.get("competenze") or {}).items() if k in sotto}}
-    if data.esito != IN_LAVORAZIONE:
+    if chiude:
         update.update({"in_carico_id": None, "in_carico_username": None, "in_carico_at": None})
     res = await db.segnalazioni.update_one(
         _lock_filter(segnalazione_id, current_user), {"$set": update, "$push": {"esito_history": entry}})
