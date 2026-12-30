@@ -67,7 +67,7 @@ class TestOptions:
         d = r.json()
         assert len(d["commesse"]) == 1 and d["commesse"][0]["id"] == FASTWEB_ID
         assert [s["id"] for s in d["commesse"][0]["servizi"]] == [TLS_ID]
-        assert d["esiti"] == ["OK", "KO", "NR"]
+        assert d["esiti"] == ["OK", "KO", "NR", "In lavorazione"]
         assert len(d["sotto_esiti_ok"]) == 6
 
     def test_admin_options_all(self, admin):

@@ -54,6 +54,10 @@ class EsitoUpdate(BaseModel):
     nota_esito: Optional[str] = ""
 
 
+class CommesseAbilitateUpdate(BaseModel):
+    commesse_ids: List[str]
+
+
 class EsitoCustomUpdate(BaseModel):
     nome: str = Field(min_length=1, max_length=40)
     colore: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
@@ -110,6 +114,15 @@ def _safe(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", (s or "").strip()).strip("_")
 
 
+COMMESSE_KEY = "segnalazioni_commesse"
+
+
+async def _commesse_abilitate() -> Optional[List[str]]:
+    """None = l'Admin non ha ancora scelto, valgono tutte."""
+    doc = await db.settings.find_one({"key": COMMESSE_KEY}, {"_id": 0, "value": 1})
+    return doc["value"] if doc else None
+
+
 @router.get("/segnalazioni/options")
 async def get_segnalazioni_options(current_user: User = Depends(get_current_user)):
     """Commesse e servizi su cui l'utente può inserire/filtrare segnalazioni."""
@@ -122,8 +135,12 @@ async def get_segnalazioni_options(current_user: User = Depends(get_current_user
     s_query["commessa_id"] = {"$in": [c["id"] for c in commesse]}
     servizi = await db.servizi.find(s_query, {"_id": 0, "id": 1, "nome": 1, "commessa_id": 1}).to_list(None)
     limit = None if current_user.role in FULL_VIEW_ROLES else (current_user.servizi_autorizzati or None)
+    abilitate = await _commesse_abilitate()
+    ordinate = sorted(commesse, key=lambda x: (x.get("nome") or "").lower())
     result = []
-    for c in sorted(commesse, key=lambda x: (x.get("nome") or "").lower()):
+    for c in ordinate:
+        if abilitate is not None and c["id"] not in abilitate:
+            continue
         tutti = [s for s in servizi if s["commessa_id"] == c["id"]]
         srv = sorted([s for s in tutti if limit is None or s["id"] in limit], key=lambda x: (x.get("nome") or "").lower())
         if srv or not tutti:
@@ -133,7 +150,8 @@ async def get_segnalazioni_options(current_user: User = Depends(get_current_user
     usati = await db.segnalazioni.distinct("esito", _scope_query(current_user))
     nomi = {c["nome"] for c in custom} | {e for e in usati if e}
     esiti_filtro = ESITI + sorted(nomi - set(ESITI), key=str.lower)
-    return {"commesse": result, "esiti": ESITI, "esiti_custom": custom, "esiti_filtro": esiti_filtro, "sotto_esiti_ok": SOTTO_ESITI_OK, "competenze": COMPETENZE}
+    tutte = [{"id": c["id"], "nome": c["nome"]} for c in ordinate] if current_user.role == UserRole.ADMIN else []
+    return {"commesse": result, "commesse_tutte": tutte, "esiti": ESITI, "esiti_custom": custom, "esiti_filtro": esiti_filtro, "sotto_esiti_ok": SOTTO_ESITI_OK, "competenze": COMPETENZE}
 
 
 def _require_admin(user: User):
@@ -151,6 +169,18 @@ async def _valid_nome_esito(nome: str, commessa_id: str, exclude_id: Optional[st
         "commessa_id": commessa_id, "id": {"$ne": exclude_id}, "nome": {"$regex": f"^{re.escape(nome)}$", "$options": "i"}}):
         raise HTTPException(status_code=400, detail=f"L'esito '{nome}' esiste già per questa commessa")
     return nome
+
+
+@router.put("/segnalazioni/commesse-abilitate")
+async def update_commesse_abilitate(data: CommesseAbilitateUpdate, current_user: User = Depends(get_current_user)):
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Solo l'Admin può scegliere le commesse dei Segnalatori")
+    ids = list(dict.fromkeys(data.commesse_ids))
+    if await db.commesse.count_documents({"id": {"$in": ids}}) != len(ids):
+        raise HTTPException(status_code=400, detail="Una o più commesse non esistono")
+    await db.settings.update_one({"key": COMMESSE_KEY}, {"$set": {
+        "value": ids, "updated_by": current_user.username, "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    return {"commesse_ids": ids}
 
 
 @router.post("/segnalazioni/esiti-custom")
@@ -486,6 +516,9 @@ async def update_assegnazione(segnalazione_id: str, data: AssegnazioneUpdate, cu
     commessa = await db.commesse.find_one({"id": data.commessa_id, "is_active": {"$ne": False}}, {"_id": 0, "nome": 1})
     if not commessa:
         raise HTTPException(status_code=400, detail="Commessa non valida")
+    abilitate = await _commesse_abilitate()
+    if abilitate is not None and data.commessa_id not in abilitate and data.commessa_id != seg.get("commessa_id"):
+        raise HTTPException(status_code=400, detail="Commessa non abilitata per i Segnalatori")
     s_query = {"commessa_id": data.commessa_id, "is_active": {"$ne": False}}
     if data.servizio_id:
         s_query["id"] = data.servizio_id

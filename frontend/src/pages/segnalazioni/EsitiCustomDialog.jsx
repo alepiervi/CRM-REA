@@ -4,17 +4,21 @@ import { Pencil, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useToast } from "../../hooks/use-toast";
 import { EsitoBadge } from "./EsitoBadge";
+import { CommesseAbilitateForm } from "./CommesseAbilitateForm";
 import { EsitoCustomEditor } from "./EsitoCustomEditor";
 import { API, errMsg } from "./shared";
 
-export const EsitiCustomDialog = ({ open, onClose, commesse, esiti, onChanged }) => {
+export const EsitiCustomDialog = ({ open, onClose, commesse, commesseTutte, esiti, onChanged }) => {
   const [commessaId, setCommessaId] = useState("");
+  const [tab, setTab] = useState("commesse");
   const [editing, setEditing] = useState(null);
   const [version, setVersion] = useState(0);
   const { toast } = useToast();
-  const lista = esiti.filter((e) => e.commessa_id === commessaId);
+  const selezionata = commesse.some((c) => c.id === commessaId) ? commessaId : "";
+  const lista = esiti.filter((e) => e.commessa_id === selezionata);
 
   const saved = () => { setEditing(null); setVersion((v) => v + 1); onChanged(); };
 
@@ -33,14 +37,24 @@ export const EsitiCustomDialog = ({ open, onClose, commesse, esiti, onChanged })
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="w-[95vw] max-w-lg max-h-[90vh] overflow-y-auto" data-testid="esiti-custom-dialog">
         <DialogHeader>
-          <DialogTitle>Esiti delle segnalazioni</DialogTitle>
-          <DialogDescription>Si aggiungono a OK, KO, NR e In lavorazione, solo per la commessa scelta e solo nelle segnalazioni.</DialogDescription>
+          <DialogTitle>Commesse ed esiti dei Segnalatori</DialogTitle>
+          <DialogDescription>Valgono solo per le segnalazioni, non per il resto del CRM.</DialogDescription>
         </DialogHeader>
-        <Select value={commessaId} onValueChange={(v) => { setCommessaId(v); setEditing(null); }}>
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="grid grid-cols-2">
+            <TabsTrigger value="commesse" data-testid="tab-commesse-abilitate">1. Commesse</TabsTrigger>
+            <TabsTrigger value="esiti" data-testid="tab-esiti-custom">2. Esiti</TabsTrigger>
+          </TabsList>
+          <TabsContent value="commesse">
+            <CommesseAbilitateForm tutte={commesseTutte} abilitate={commesse.map((c) => c.id)} onSaved={() => { onChanged(); setTab("esiti"); }} />
+          </TabsContent>
+          <TabsContent value="esiti" className="space-y-4">
+        <p className="text-sm text-slate-500">Si aggiungono a OK, KO, NR e In lavorazione per la commessa scelta.</p>
+        <Select value={selezionata} onValueChange={(v) => { setCommessaId(v); setEditing(null); }}>
           <SelectTrigger data-testid="esiti-custom-commessa-select"><SelectValue placeholder="Seleziona commessa" /></SelectTrigger>
           <SelectContent>{commesse.map((c) => <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>)}</SelectContent>
         </Select>
-        {commessaId && (
+        {selezionata && (
           <>
             <ul className="divide-y border rounded-lg" data-testid="esiti-custom-list">
               {lista.length === 0 && <li className="p-3 text-sm text-slate-500">Nessun esito personalizzato per questa commessa.</li>}
@@ -52,9 +66,11 @@ export const EsitiCustomDialog = ({ open, onClose, commesse, esiti, onChanged })
                 </li>
               ))}
             </ul>
-            <EsitoCustomEditor key={`${commessaId}-${editing?.id || "new"}-${version}`} commessaId={commessaId} esito={editing} onSaved={saved} onCancel={() => setEditing(null)} />
+            <EsitoCustomEditor key={`${selezionata}-${editing?.id || "new"}-${version}`} commessaId={selezionata} esito={editing} onSaved={saved} onCancel={() => setEditing(null)} />
           </>
         )}
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

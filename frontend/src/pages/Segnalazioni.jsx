@@ -32,7 +32,7 @@ export default function Segnalazioni() {
   const { toast } = useToast();
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState(null);
-  const [meta, setMeta] = useState({ commesse: [], esiti: [], esiti_custom: [], esiti_filtro: [], sotto_esiti_ok: [] });
+  const [meta, setMeta] = useState({ commesse: [], commesse_tutte: [], esiti: [], esiti_custom: [], esiti_filtro: [], sotto_esiti_ok: [] });
   const [segnalatori, setSegnalatori] = useState([]);
   const [filters, setFilters] = useState({ search: "", esito: "all", commessa_id: "all", segnalatore_id: "all", range: undefined });
   const [loading, setLoading] = useState(true);
@@ -91,7 +91,7 @@ export default function Segnalazioni() {
         <div className="flex flex-wrap gap-2">
           {user.role === "admin" && (
             <Button variant="outline" onClick={() => setShowEsiti(true)} data-testid="gestisci-esiti-btn">
-              <Settings2 className="w-4 h-4 mr-2" />Gestisci esiti
+              <Settings2 className="w-4 h-4 mr-2" />Commesse ed esiti
             </Button>
           )}
           {user.role === "admin" && (
@@ -144,7 +144,7 @@ export default function Segnalazioni() {
       </Card>
       <CreateSegnalazioneDialog open={showCreate} onClose={() => setShowCreate(false)} onCreated={load} />
       {user.role === "admin" && (
-        <EsitiCustomDialog open={showEsiti} onClose={() => setShowEsiti(false)} commesse={meta.commesse} esiti={meta.esiti_custom} onChanged={() => { loadMeta(); load(); }} />
+        <EsitiCustomDialog open={showEsiti} onClose={() => setShowEsiti(false)} commesse={meta.commesse} commesseTutte={meta.commesse_tutte} esiti={meta.esiti_custom} onChanged={() => { loadMeta(); load(); }} />
       )}
       <SegnalazioneDetailDialog id={openId} onClose={() => setOpenId(null)} user={user} meta={meta} onChanged={load} />
     </div>
